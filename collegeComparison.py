@@ -3,8 +3,11 @@ from matplotlib.patches import Rectangle
 from matplotlib.patches import Rectangle, FancyBboxPatch
 
 # Colors and helper functions shared with the rest of the dashboard
-from core import A_COLOR, B_COLOR, TEXT, GRID, CHANCE_COLOR, SIZE_LABELS
+from core import A_COLOR, B_COLOR, TEXT, MUTED, GRID, CHANCE_COLOR, SIZE_LABELS
 from core import money, pct, tuition_for, chance, size_index
+
+# Same font sizes as Cost vs Earnings so the titles match
+from cost_earnings import FONT
 
 # Comparison rows: label, column in schools, formatting, higher vals, scale low, scale high
 # Each tuple becomes one row of bars, higher vals = True means bigger number wins
@@ -28,6 +31,9 @@ METRICS = [
 # Space between the center line and where the bars start
 GAP = 0.03
 
+# How far to move the section left (fraction of the window width)
+SHIFT_LEFT = 0.035
+
 # Head to head section
 class CollegeComparison:
     # store holds the current state (pair, home state, SAT), schools is the dataframe from load_schools
@@ -39,20 +45,42 @@ class CollegeComparison:
     # Spec is the slot for section, fig is whole figure
     # This sets up the three subplots for the section, header, bars, and bottom
     def build(self, fig, spec):
-        # Splits into 1 column and 3 rows (header, bars, bottom)
-        subgrid = spec.subgridspec(3, 1, hspace=0.05, height_ratios=[1, 6, 2.2])
+        # Same top/bottom split as Cost vs Earnings so the two titles line up
+        outer = spec.subgridspec(2, 1, height_ratios=[2.3, 9], hspace=.1)
+        subgrid = outer[1].subgridspec(2, 1, hspace=0.05, height_ratios=[6, 2.2])
 
-        # header with school names
-        self.head = fig.add_subplot(subgrid[0, 0])
+        # Title, with the click hint under it (render fills in the hint)
+        self.top = fig.add_subplot(outer[0])
+        self.top.axis("off")
+        self.top.text(0, .95, "Head-to-Head", fontsize=FONT["title"], fontweight="bold", va="top",
+                      transform=self.top.transAxes)
+        self.hint = self.top.text(0, .68, "", fontsize=FONT["sub"], color=MUTED, va="top",
+                                  transform=self.top.transAxes)
+
+        # School name boxes go in the bottom part of the title area, where the other chart has its buttons
+        pos = self.top.get_position()
+        self.head = fig.add_axes([pos.x0, pos.y0 - .08 * pos.height, pos.width, .50 * pos.height])
         self.head.axis("off")
 
         # Bars go in middle
-        self.ax = fig.add_subplot(subgrid[1, 0])
+        self.ax = fig.add_subplot(subgrid[0, 0])
         self.ax.axis("off")
 
         # Chance, residency, size on bottom
-        self.banner = fig.add_subplot(subgrid[2, 0])
+        self.banner = fig.add_subplot(subgrid[1, 0])
         self.banner.axis("off")
+
+        # Stretch the bars to fill the same height as the Cost vs Earnings chart, then hang the bottom rows
+        # below it so the line above "Your chance" (5% down the banner) is level with that chart's x axis
+        chart = outer[1].get_position(fig)
+        bottom_h = self.banner.get_position().height
+        self.ax.set_position([chart.x0, chart.y0, chart.width, chart.height])
+        self.banner.set_position([chart.x0, chart.y0 - .95 * bottom_h, chart.width, bottom_h])
+
+        # Move the whole section left, closer to Cost vs Earnings, to leave room for the chart on the right
+        for part in [self.top, self.head, self.ax, self.banner]:
+            pos = part.get_position()
+            part.set_position([pos.x0 - SHIFT_LEFT, pos.y0, pos.width, pos.height])
 
         # Clicking a school name box picks which side the next ranking click replaces
         fig.canvas.mpl_connect("button_press_event", self.on_click)
@@ -139,7 +167,6 @@ class CollegeComparison:
         # Header, two grey boxes in the same spots as the school name boxes
         head.set_xlim(-1, 1)
         head.set_ylim(0, 1)
-        head.text(0, 1.15, "HEAD-TO-HEAD", ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
         width = 1 - GAP
         head.add_patch(Rectangle((-1, 0.1), width, 0.8, facecolor=GRID, edgecolor='none'))
         head.add_patch(Rectangle((GAP, 0.1), width, 0.8, facecolor=GRID, edgecolor='none'))
@@ -168,7 +195,7 @@ class CollegeComparison:
             ax.text(-GAP - span - 0.03, i + 0.12, "—", ha='right', va='center', fontsize=8, color=TEXT, alpha=0.5)
             ax.text(GAP + span + 0.03, i + 0.12, "—", ha='left', va='center', fontsize=8, color=TEXT, alpha=0.5)
 
-        # Bottom rows with dashes, plus a hint for how to fill it in
+        # Bottom rows with dashes
         bottom.set_xlim(-1, 1)
         bottom.set_ylim(4, 0)
         bottom.axhline(0.2, xmin=0.05, xmax=0.95, color=GRID, linewidth=1)
@@ -176,16 +203,15 @@ class CollegeComparison:
             bottom.text(0, y, label, ha='center', va='center', fontsize=7.5, color=TEXT)
             bottom.text(-0.5, y, "—", ha='center', va='center', fontsize=8, color=TEXT, alpha=0.5)
             bottom.text(0.5, y, "—", ha='center', va='center', fontsize=8, color=TEXT, alpha=0.5)
-        bottom.text(0, 3.6, "Click schools in the ranking to compare them", ha='center', va='center',
-                    fontsize=7.5, fontstyle='italic', color=TEXT, alpha=0.6)
+        # Hint under the title for how to fill it in
+        self.hint.set_text("Click schools in the ranking to compare them")
 
-    # Title and a colored box for each school, target is the side the next ranking click replaces
+    # Colored box for each school, target is the side the next ranking click replaces
     def draw_header(self, school_a, school_b, target):
         head = self.head
         # x goes -1 to 1 so 0 is the middle, same as the bars
         head.set_xlim(-1, 1)
         head.set_ylim(0, 1)
-        head.text(0, 1.15, "HEAD-TO-HEAD", ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
 
         # School A box on the left, school B box on the right
         self.draw_name_box(school_a, -1, A_COLOR, 'left', target == 0)
@@ -198,7 +224,8 @@ class CollegeComparison:
         # Box width lines up with the bars
         width = 1 - GAP
         if targeted:
-            head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor='#8a93a6', linewidth=1.2))
+            head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor='#374151', linewidth=2,
+                                     clip_on=False))
         else:
             head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor='none'))
 
@@ -352,6 +379,7 @@ class CollegeComparison:
             replace_name = school_a['ab']
         else:
             replace_name = school_b['ab']
-        bottom.text(0, 3.6, f"Click a school in the ranking to replace {replace_name}  ·  click a name to switch side",
-                    ha='center', va='center', fontsize=7, fontstyle='italic', color=TEXT, alpha=0.6)
+        if len(replace_name) > 20:
+            replace_name = replace_name[:17] + "..."
+        self.hint.set_text(f"Click a ranking row to replace {replace_name}  ·  click a name to switch side")
 
