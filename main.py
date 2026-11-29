@@ -50,7 +50,7 @@ def build_app(csv=DEFAULT_CSV, shortlist=True, **overrides):
     state = State(selected=sel, pair=[], **overrides)
     store = Store(state)
     store.latest_rows = []
-    fig = plt.figure(figsize=(17, 9.5))
+    fig = plt.figure(figsize=(17, 9.5), facecolor="#f4f5f7")   # light grey page background
     slots = make_slots(fig)
     built = []
     for cls, slot in SECTIONS:

@@ -1,5 +1,7 @@
 from matplotlib.patches import Rectangle
-from core import A_COLOR, B_COLOR, TARGET, TEXT, MUTED, GRID, money, pct
+from core import TEXT, MUTED, GRID, money, pct
+# card colors match the ranking list: tuition blue, earnings teal, grad rate orange, fit score teal
+from ranking_list_bars import METRIC_COLORS
 
 
 TITLE = "My College Shortlist"
@@ -12,18 +14,18 @@ def _best_value_score(r):
     return r.s['earn'] / r.tuition
 
 def _best_value_subline(r):
-    residency = 'in_state' if r.resident else 'out-of-state'
+    residency = 'in-state' if r.resident else 'out-of-state'
     if r.tuition <= 0:
         return f"Your tuition: $0 ({residency}) — Note: tuition is $0 or not found"
     return f"Your tuition: {money(r.tuition)} ({residency})"
 
 CARDS = [
-    ("Best Value", A_COLOR, _best_value_score, _best_value_subline),
-    ("Top Earnings", TARGET, lambda r: r.s['earn'],
+    ("Best Value", METRIC_COLORS["tuition"], _best_value_score, _best_value_subline),
+    ("Top Earnings", METRIC_COLORS["earning"], lambda r: r.s['earn'],
      lambda r: f"Median earnings, 10 yrs: {money(r.s['earn'])}{'*' if r.s['imp'] else ''}"),
-    ("Highest Graduation Rate", B_COLOR, lambda r: r.s['gr'],
+    ("Highest Graduation Rate", METRIC_COLORS["grad"], lambda r: r.s['gr'],
      lambda r: f"Graduation rate: {pct(r.s['gr'])}"),
-    ("Best Match", A_COLOR, lambda r: -r.rank, lambda r: f"Fit score: {r.fit} / 100"),
+    ("Best Match", "#138A72", lambda r: -r.rank, lambda r: f"Fit score: {r.fit} / 100"),   # Fit Score teal in the ranking
 ]
 
 def pick_winners(rows):
