@@ -1,4 +1,4 @@
-import math, os
+import math, os, re
 from dataclasses import dataclass, field
 import pandas as pd
 
@@ -21,6 +21,29 @@ _SHORT = {"Purdue University-Main": "Purdue", "Indiana University-Bloomington": 
           "Illinois State": "Illinois State"}
 _DEFAULTS = list(_SHORT)  
 DEFAULT_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "college_scorecard_fully_cleaned.csv")
+
+NAME_MAX = 28   # longest label we show, charts and the menu get cramped past this
+_ABBR = [(" at ", "-"), ("Pennsylvania State University-Penn State ", "Penn State "), ("Pennsylvania State University-", "Penn State "),
+         ("Agricultural & Mechanical College", "A&M"), ("University", "Univ."), ("Univ. of ", "U. of "), ("Institute", "Inst."),
+         ("Technological", "Tech"), ("Technology", "Tech")]
+
+def fit_name(n, limit=NAME_MAX):
+    # shortens a long school name but keeps the END (the campus: Berks, Shreveport...) so campuses stay different
+    if n.startswith("The "): n = n[4:]
+    for a, b in _ABBR:
+        if len(n) <= limit: return n
+        n = n.replace(a, b)
+    if len(n) <= limit: return n
+    # still too long: keep the first words and the campus at the end, cut whole words from the middle
+    m = re.search(r"(?:-| at | in )([^-]+)$", n)
+    tail = m.group(1).strip() if m else n.split(" ")[-1]
+    head = (n[:m.start()] if m else n[:n.rfind(tail)]).rstrip(" -")
+    room = limit - len(tail) - 1
+    if room < 8:                                    # no sensible split, plain cut that still keeps the end
+        return n[:limit - 11].rstrip() + "…" + n[-10:]
+    while head and len(head) > room:
+        head = head.rsplit(" ", 1)[0] if " " in head else head[:room]
+    return head.rstrip(" -,") + "…" + tail
 
 def load_schools(path=DEFAULT_CSV):
     L = "latest."
@@ -46,9 +69,16 @@ def load_schools(path=DEFAULT_CSV):
     def short(raw, n):
         for k, v in _SHORT.items():
             if k in raw and not (k == "Purdue University-Main" and "Main" not in raw): return v
-        return n if len(n) <= 24 else n[:23] + "..."
+        return fit_name(n)
 
-    s['ab'] = [short(r, n) for r, n in zip(s['raw'], s['n'])]
+    ab = [short(r, n) for r, n in zip(s['raw'], s['n'])]
+    counts = pd.Series(ab).value_counts()
+    # two campuses can still end up with the same label, so add the state (unless the name already has it)
+    for i, (a, n, st) in enumerate(zip(ab, s['n'], s['st'])):
+        if counts[a] > 1:
+            base = fit_name(n, NAME_MAX - 5)
+            ab[i] = base if n.endswith(f"({st})") else f"{base} ({st})"
+    s['ab'] = ab
     return s.drop(columns="raw")
 
 def default_selection(schools):
@@ -66,7 +96,7 @@ class State:
     use_act: bool = False             # ACT box checked in the profile menu
     budget: int = 35000               # default tuition bidget
     pref_size: int = 3                # 0 Small 1 medium, 2 large3 Very large, None = any size
-    weights: dict = field(default_factory=lambda: {"aff": 50, "earn": 50, "grad": 50, "adm": 50, "size": 50})  # each 0-100
+    weights: dict = field(default_factory=lambda: {"aff": 20, "earn": 20, "grad": 20, "adm": 20, "size": 20})  # each 0-100, 20 each = 100 total
     selected: list = field(default_factory=list)   # selected schools short list
     pair: list = field(default_factory=list)       # 2 selected schools comparison
     pair_target: int = 1              # which head-to-head side the next click replaces, 0 = A (blue), 1 = B (orange)
@@ -121,8 +151,7 @@ class Store:
             p.append(idx)
         else:
             p[self.state.pair_target] = idx
-        # Switch to the other side so the next click changes the other school
-        self.update(pair=p, pair_target=1 - p.index(idx))
+        self.update(pair=p, pair_target=1)
 
 #SAT/ACT CONVERSION TABLE
 _CT = [(770,16),(830,17),(880,18),(920,19),(960,20),(1000,21),(1040,22),(1080,23),(1120,24),(1160,25),(1200,26),
@@ -131,7 +160,7 @@ _CT = [(770,16),(830,17),(880,18),(920,19),(960,20),(1000,21),(1040,22),(1080,23
 @dataclass
 class Row:
     idx: int; s: object; tuition: float; resident: bool; p: float; chance: str
-    fit: int; missing_major: bool; size_idx: int; rank: int = 0
+    fit: int; missing_major: bool; size_idx: int; rank: int = 0; no_test: bool = False
 
 def sat_to_act(sat): 
     if sat <=_CT[0][0]: return 16
@@ -161,10 +190,13 @@ def size_index(sz): return sum(sz >= c for c in SIZE_CUTS)
 def _clamp01(x): return max(0.0, min(1.0, x))
 def tuition_for(s, st): return s['tin'] if st == s['st'] else s['tout']
 
+P_MIN, P_MAX = .03, .95
+
 def chance(s, sat):
     a = min(.98, max(.02, s['adm'] / 100))
     score_part = 0 if sat is None else (sat - s['sat']) / 70
     p = 1 / (1 + math.exp(-(score_part + .8 * math.log(a / (1 - a)))))
+    p = min(P_MAX, max(P_MIN, p))   # it is an estimate, so never claim 100% or 0%
     return p, ('Likely' if p >= .75 else 'Target' if p >= .3 else 'Reach')
 
 def compute(schools, state):
@@ -190,8 +222,8 @@ def compute(schools, state):
         else:
             fit = sum(c.values()) / len(c)
         fit = fit * (0.92 if miss else 1)
-        rows.append(Row(i, s, t, state.st == s['st'], p, lab, int(math.floor(fit +.5)), miss, size_index(s["sz"])))
-    rows.sort(key=lambda r: (-r.fit, -r.s['earn'] / r.tuition, r.s['ab'].lower()))
+        rows.append(Row(i, s, t, state.st == s['st'], p, lab, int(math.floor(fit +.5)), miss, size_index(s["sz"]), no_test=sat_score is None))
+    rows.sort(key=lambda r: (-r.fit, -r.s['earn'] / max(r.tuition, 1), r.s['ab'].lower()))
     for k, r in enumerate(rows): r.rank = k + 1
     return rows
 
