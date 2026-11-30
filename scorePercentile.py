@@ -51,9 +51,10 @@ class ScorePercentile:
     def render(self, rows, state):
         ax = self.ax
         ax.clear()
-        ax.set_title("Where Your Score Lands", loc="left", fontsize=10, fontweight="bold", color=TEXT, pad=16)
 
         scale, score = self.score_setup(state)
+        title = "Where You Land (Est. SAT)" if scale == "SAT" else "Where You Land (ACT)"
+        ax.set_title(title, loc="left", fontsize=8.5, fontweight="bold", color=TEXT, pad=14)
 
         # Nothing to draw if no schools or no score
         if not rows or score is None:
@@ -77,29 +78,26 @@ class ScorePercentile:
         ax.set_ylim(n - .5, -.5)   # flipped so rank 1 is on top
 
         bar_h = .5   # bar thickness in y units (same value barh used as height=.5)
-        # The x axis spans ~1200 units but the y axis only a handful, so a plain rounded
-        # box would come out squashed. mutation_aspect corrects for the difference.
         bbox = ax.get_window_extent()
-        px_x = bbox.width / (xmax - xmin)    # pixels per x unit
-        px_y = bbox.height / n               # pixels per y unit
-        aspect = px_x / px_y
-        radius_x = (bar_h / 2) / aspect      # corner radius in x units that gives a full semicircle end
+        px_x = bbox.width / max(xmax - xmin, 1)
+        px_y = bbox.height / max(n, 1)
+        aspect = px_x / max(px_y, 1e-9)
+        radius_x = (bar_h / 2) / max(aspect, 1e-9)
 
         a_id, b_id = (list(state.pair) + [None, None])[:2]
         for i, (r, (lo, hi)) in enumerate(zip(rows, ranges)):
             (label, color), _ = self.status(score, lo, hi)
-            fmt = "{:.0f}" if scale == "SAT" else "{:.0f}"
+            fmt = "{:.0f}"
 
             # 25th-75th percentile bar, colored by where the student lands
-            w = hi - lo
-            rad = min(radius_x, w / 2)           # don't let the corners exceed half the bar's width
+            w = max(0.0, hi - lo)
+            rad = min(radius_x, w / 2)
             ax.add_patch(FancyBboxPatch((lo, i - bar_h / 2), w, bar_h,
                                         boxstyle=f"round,pad=0,rounding_size={rad}",
                                         mutation_aspect=aspect,
                                         facecolor=color, edgecolor="none", alpha=.85, zorder=2))
             ax.text(lo - (xmax - xmin) * .01, i, fmt.format(lo), ha="right", va="center", fontsize=5, color=MUTED)
             ax.text(hi + (xmax - xmin) * .01, i, fmt.format(hi), ha="left", va="center", fontsize=5, color=MUTED)
-
 
         # Vertical line for the student's score
         ax.axvline(score, color=TEXT, lw=1.5, ls="--", zorder=4)
@@ -132,9 +130,9 @@ class ScorePercentile:
         ax.set_axisbelow(True)
         ax.grid(axis="x", color=GRID, lw=.6)
         if scale == "SAT":
-            ax.set_xlabel("SAT (middle 50% of admitted students)", fontsize=7.5, color=MUTED)
+            ax.set_xlabel("Est. SAT equivalent from ACT (25th–75th pct)", fontsize=7.2, color=MUTED)
         else:
-            ax.set_xlabel("ACT (middle 50% of admitted students)", fontsize=7.5, color=MUTED)
+            ax.set_xlabel("ACT composite (25th–75th middle 50%)", fontsize=7.2, color=MUTED)
 
 
 # Run this file by itself to see just this chart, using the default shortlist from core.py
