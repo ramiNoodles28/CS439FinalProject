@@ -10,7 +10,7 @@ import core
 from core import CHANCE_COLOR, A_COLOR, B_COLOR, OVER_BUDGET, TEXT, MUTED, GRID, money, money_k
 
 # ---- look & feel (core.py can override FONT by defining the same name) ----
-FONT = getattr(core, "FONT", dict(title=12, sub=7.5, label=8, tick=7.5, annot=7.5, tip=8))   # point sizes
+FONT = getattr(core, "FONT", dict(title=11, sub=7.2, label=7.5, tick=7.2, annot=7.2, tip=8))   # point sizes
 DARKEN = .6                                   # compared-school outlines: 1 = same as A_COLOR/B_COLOR, lower = darker
 RING_A = tuple(v * DARKEN for v in to_rgb(A_COLOR))
 RING_B = tuple(v * DARKEN for v in to_rgb(B_COLOR))
@@ -20,7 +20,11 @@ HIT_PT = 9                                    # hover radius in POINTS (so it wo
 BLIT = True                                   # fast tooltip; set False if a backend ever fails to show it
 
 MODES = [("auto", "My residency"), ("in", "All in-state"), ("out", "All out-of-state")]
-XLABEL = {"auto": "Your annual tuition", "in": "In-state tuition", "out": "Out-of-state tuition"}
+XLABEL = {
+    "auto": "Your sticker tuition / yr (before aid)",
+    "in": "In-state sticker tuition / yr",
+    "out": "Out-of-state sticker tuition / yr",
+}
 
 
 def _inter(a, b):
@@ -36,24 +40,24 @@ class CostEarnings:
     # ------------------------------------------------------------------ build: runs ONCE (all artists created here)
     def build(self, fig, spec):
         self.fig = fig
-        gs = spec.subgridspec(2, 1, height_ratios=[2.3, 9], hspace=.1)
+        gs = spec.subgridspec(2, 1, height_ratios=[2.4, 9], hspace=.14)
         top = fig.add_subplot(gs[0]); top.axis("off")
-        top.text(0, .95, "Cost vs Earnings", fontsize=FONT["title"], fontweight="bold", va="top", transform=top.transAxes)
-        top.text(0, .68, "Annual tuition vs median earnings 10 years after entry", fontsize=FONT["sub"], color=MUTED,
+        top.text(0, .96, "Cost vs Earnings", fontsize=FONT["title"], fontweight="bold", va="top", transform=top.transAxes)
+        top.text(0, .64, "Sticker tuition (before aid) vs 10-yr median earnings", fontsize=FONT["sub"], color=MUTED,
                  va="top", transform=top.transAxes)
         self.buttons = {}
         for k, (mode, label) in enumerate(MODES):                                      # toggle buttons
-            b = Button(top.inset_axes([k * .33, -.08, .31, .36]), label); b.label.set_fontsize(FONT["label"] - .5)
+            b = Button(top.inset_axes([k * .33, -.12, .31, .36]), label); b.label.set_fontsize(FONT["label"] - .8)
             b.on_clicked(lambda _e, m=mode: self.store.update(scatter_mode=m))         # m=mode binds THIS loop value
             self.buttons[mode] = b
 
         ax = self.ax = fig.add_subplot(gs[1])                                          # chart
         ax.set_axisbelow(True); ax.grid(color=GRID, lw=.6)
         for sp in ("top", "right"): ax.spines[sp].set_visible(False)
-        ax.tick_params(labelsize=FONT["tick"], colors=MUTED, length=0)
+        ax.tick_params(labelsize=FONT["tick"], colors=MUTED, length=0, pad=2)
         ax.xaxis.set_major_formatter(money_k); ax.yaxis.set_major_formatter(money_k)
-        ax.set_xlabel("", fontsize=FONT["label"], color=MUTED)
-        ax.set_ylabel("Median Earnings (10 years)", fontsize=FONT["label"], color=MUTED)
+        ax.set_xlabel("", fontsize=FONT["label"], color=MUTED, labelpad=3)
+        ax.set_ylabel("10-Yr Earnings", fontsize=FONT["label"], color=MUTED, labelpad=4)
         xt = ax.get_xaxis_transform()                                                   # x = data, y = axes fraction
         self.band = ax.add_patch(Rectangle((0, 0), 1, 1, transform=xt, fc=OVER_BUDGET, alpha=.08, lw=0, zorder=1))
         self.bline = ax.axvline(0, color=OVER_BUDGET, ls="--", lw=1, zorder=2)
@@ -61,14 +65,14 @@ class CostEarnings:
         self.sc = ax.scatter([], [], zorder=3)
         self.empty = ax.text(.5, .5, "No schools selected", ha="center", va="center", color=MUTED,
                              transform=ax.transAxes, visible=False)
-        self.foot = ax.text(1, -.3, "* 6-yr earnings used (10-yr missing)", transform=ax.transAxes, ha="right",
+        self.foot = ax.text(1, -.36, "* 6-yr earnings used (10-yr missing)", transform=ax.transAxes, ha="right",
                             fontsize=FONT["annot"] - 1, color=MUTED, visible=False)
-        self.hid = ax.text(0, -.3, "", transform=ax.transAxes, ha="left", fontsize=FONT["annot"] - 1, color=MUTED, visible=False)
+        self.hid = ax.text(0, -.36, "", transform=ax.transAxes, ha="left", fontsize=FONT["annot"] - 1, color=MUTED, visible=False)
         h = [Line2D([], [], marker="o", ls="", color=CHANCE_COLOR[n], label=n, markersize=6) for n in ("Reach", "Target", "Likely")]
         h += [Line2D([], [], marker="o", ls="", mfc="none", mec=c, mew=RING_W, markersize=8, label=n)
               for n, c in (("A", RING_A), ("B", RING_B))]
-        ax.legend(handles=h, loc="upper center", bbox_to_anchor=(.5, -.2), ncol=5, frameon=False,
-                  fontsize=FONT["annot"], handletextpad=.2, columnspacing=1.0)
+        ax.legend(handles=h, loc="upper center", bbox_to_anchor=(.5, -.22), ncol=5, frameon=False,
+                  fontsize=FONT["annot"], handletextpad=.2, columnspacing=.8)
 
         # tooltip: BOLD school name stacked on a details box. animated => skipped in normal draws, blitted on hover
         self._name = TextArea("", textprops=dict(fontsize=FONT["tip"], fontweight="bold", parse_math=False))
@@ -88,7 +92,6 @@ class CostEarnings:
         mode = state.scatter_mode
         a_id, b_id = (list(state.pair) + [None, None])[:2]
         xs = [self._x(r, mode) for r in rows]
-        # Skip all work if nothing THIS chart shows has changed (rank/fit/weights don't matter here)
         key = (mode, state.budget, a_id, b_id, tuple(sorted((r.idx, x, r.chance) for r, x in zip(rows, xs))))
         if key == self._key: return
         self._key = key
@@ -106,31 +109,33 @@ class CostEarnings:
             return
 
         xs = np.array(xs, float); ys = np.array([r.s["earn"] for r in rows], float)
-        xmax = max(60000, np.ceil(xs.max() / 10000) * 10000)                              # axis ranges (RULES section 4)
+        xmax = max(60000, np.ceil(xs.max() / 10000) * 10000)
         y0 = np.floor((ys.min() - 4000) / 5000) * 5000; y1 = np.ceil((ys.max() + 4000) / 5000) * 5000
-        if self._lim != (xmax, y0, y1):                                                   # ticks are slow: only when range changes
+        if self._lim != (xmax, y0, y1):
             ax = self.ax; self._lim = (xmax, y0, y1)
             ax.set_xlim(0, xmax); ax.set_ylim(y0, y1)
-            ystep = 5000 * math.ceil((y1 - y0) / 5000 / 9)                                # $5K lines, wider only if >9 would show
+            ystep = 5000 * math.ceil((y1 - y0) / 5000 / 9)
             ax.set_xticks(np.arange(0, xmax + 1, 10000)); ax.set_yticks(np.arange(y0, y1 + 1, ystep))
 
-        pair = np.array([r.idx in (a_id, b_id) for r in rows])                            # dots: ONE collection, updated in place
+        pair = np.array([r.idx in (a_id, b_id) for r in rows])
         self.sc.set_offsets(np.column_stack([xs, ys]))
         self.sc.set_sizes(np.where(pair, DOT_PAIR, DOT))
         self.sc.set_facecolor([CHANCE_COLOR[r.chance] for r in rows])
         self.sc.set_edgecolor([RING_A if r.idx == a_id else RING_B if r.idx == b_id else "none" for r in rows])
         self.sc.set_linewidths(np.where(pair, RING_W, 0))
 
-        bud, show = state.budget, state.budget < xmax                                     # over-budget band + label
+        bud, show = state.budget, state.budget < xmax
+        all_over = bool(n > 0 and np.all(xs > bud))
         self.band.set_x(bud); self.band.set_width(xmax - bud); self.band.set_visible(show)
         self.bline.set_xdata([bud, bud]); self.bline.set_visible(show); self.btxt.set_visible(show)
         pos = self.ax.get_position()
-        Wp, Hp = pos.width * self.fig.get_figwidth() * 72, pos.height * self.fig.get_figheight() * 72   # chart size in points
+        Wp, Hp = pos.width * self.fig.get_figwidth() * 72, pos.height * self.fig.get_figheight() * 72
         bx = bud / xmax * Wp if show else None
         obstacles = []
         if show:
-            txt = f"over budget ({money(bud)})"; tw = len(txt) * FONT["annot"] * .56
-            flip = bx + 4 + tw > Wp and bx - 4 - tw > 0                                   # no room on the right -> left of the line
+            txt = f"0/{n} in budget ({money(bud)})" if all_over else f"over budget ({money(bud)})"
+            tw = len(txt) * FONT["annot"] * .56
+            flip = bx + 4 + tw > Wp and bx - 4 - tw > 0
             self.btxt.set_text(txt); self.btxt.set_ha("right" if flip else "left")
             self.btxt.set_position((bud - xmax * .008 if flip else bud + xmax * .008, .97))
             top = .97 * Hp; lx = bx - 4 - tw if flip else bx + 4
@@ -138,7 +143,7 @@ class CostEarnings:
         hidden = self._place_labels(rows, xs, ys, pair, xmax, y0, y1, Wp, Hp, bx, obstacles)
         self.hid.set_visible(hidden > 0)
         self._pts = list(zip(xs, ys, rows))
-        self._disp = self.ax.transData.transform(np.column_stack([xs, ys]))               # for fast hover hit-testing
+        self._disp = self.ax.transData.transform(np.column_stack([xs, ys]))
 
     # ------------------------------------------------------------------ label placement (points space, no renderer)
     def _place_labels(self, rows, xs, ys, pair, xmax, y0, y1, Wp, Hp, bx, obstacles):
@@ -150,7 +155,7 @@ class CostEarnings:
         while len(self._labels) < n:
             self._labels.append(self.ax.annotate("", xy=(0, 0), xytext=(0, 0), textcoords="offset points",
                                                  fontsize=fs, color=TEXT, zorder=4, annotation_clip=False))
-        for i in range(n):                        # compared schools get first pick
+        for i in range(n):
             a = self._labels[i]
             if not pair[i]:
                 a.set_visible(False)
@@ -191,7 +196,7 @@ class CostEarnings:
         return hidden
 
     # ------------------------------------------------------------------ helpers
-    def _x(self, r, mode):          # x value: toggle affects THIS chart only; ranking/fit always use real residency
+    def _x(self, r, mode):
         return r.s["tin"] if mode == "in" else r.s["tout"] if mode == "out" else r.tuition
 
     def _style_buttons(self, mode):
@@ -207,17 +212,17 @@ class CostEarnings:
         if len(self._pts):
             self._disp = self.ax.transData.transform(np.column_stack([[p[0] for p in self._pts], [p[1] for p in self._pts]]))
         if BLIT:
-            bb, pad = self.ax.bbox, 1.5 * self.fig.dpi                                   # chart + room for the tooltip box
+            bb, pad = self.ax.bbox, 1.5 * self.fig.dpi
             reg = Bbox.intersection(Bbox.from_extents(bb.x0 - pad, bb.y0 - pad, bb.x1 + pad, bb.y1 + pad), self.fig.bbox)
             self._region = reg if reg is not None else self.fig.bbox
-            self._bg = self.fig.canvas.copy_from_bbox(self._region)                      # clean copy (tooltip is animated)
+            self._bg = self.fig.canvas.copy_from_bbox(self._region)
 
     def _hover(self, ev):
         hit = None
         if ev.inaxes is self.ax and len(self._disp):
             d = np.hypot(self._disp[:, 0] - ev.x, self._disp[:, 1] - ev.y)
             i = int(d.argmin())
-            if d[i] < HIT_PT * self.fig.dpi / 72: hit = i                                # radius in points, not pixels
+            if d[i] < HIT_PT * self.fig.dpi / 72: hit = i
         self._set_hit(hit)
 
     def _set_hit(self, hit):
@@ -239,7 +244,7 @@ class CostEarnings:
             self.tip.xybox = (dx, dy)
             self.tip.box_alignment = (ax_align, ay_align)
             self._name.set_text(r.s["ab"])
-            self._info.set_text(f"Tuition {money(x)}\nEarnings {money(y)}{'*' if r.s['imp'] else ''}\n"
+            self._info.set_text(f"Sticker tuition {money(x)}\nEarnings {money(y)}{'*' if r.s['imp'] else ''}\n"
                                 f"{r.chance} ({r.p:.0%})")
             self.tip.set_visible(True)
         c = self.fig.canvas
