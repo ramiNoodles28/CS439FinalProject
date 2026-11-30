@@ -2,7 +2,7 @@ import argparse
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 from core import (State, Store, load_schools, default_selection, compute, fix_pair, DEFAULT_CSV, money)
-from cost_earnings import CostEarnings 
+from cost_earnings import CostEarnings
 from filterMenu import ProfileMenu
 from collegeComparison import CollegeComparison
 from metrics import MetricCards
@@ -31,8 +31,9 @@ SECTION_KEYS = {
     "score_lands": ROW_KEYS | {"pair"},
 }
 
+
 def make_slots(fig):
-    outer = GridSpec(1, 2, figure=fig, width_ratios=[1,5], wspace=.08, left=.02, right=.99, top=.96, bottom=.11)
+    outer = GridSpec(1, 2, figure=fig, width_ratios=[1, 5], wspace=.08, left=.02, right=.99, top=.935, bottom=.11)
     main = outer[1].subgridspec(3, 1, height_ratios=[1.5, 2.8, 3.2], hspace=.08)
     bottom = main[2].subgridspec(1, 3, width_ratios=[.7, .85, 0.5], wspace=.25)
     return {
@@ -44,14 +45,52 @@ def make_slots(fig):
         "score_lands": bottom[2],
     }
 
+
+def _summarize_rows(rows, st):
+    if not rows:
+        return f"0 schools shown for {st.st} within {money(st.budget)} — try raising budget, widening filters, or adding schools"
+    over = sum(1 for r in rows if getattr(r, "tuition", 0) > st.budget)
+    if over == len(rows):
+        return f"0 of {len(rows)} schools within {money(st.budget)} sticker tuition (showing results anyway)"
+    return ""
+
+
 def build_app(csv=DEFAULT_CSV, shortlist=True, **overrides):
     schools = load_schools(csv)
     sel = default_selection(schools) if shortlist else []
     state = State(selected=sel, pair=[], **overrides)
     store = Store(state)
     store.latest_rows = []
-    fig = plt.figure(figsize=(17, 9.5), facecolor="#f4f5f7")   # light grey page background
+
+    fig = plt.figure(figsize=(15.5, 8.5))
     slots = make_slots(fig)
+
+    # Top banner above the chart area (x starts past the profile panel)
+    banner = fig.text(0.185, 0.968, "", fontsize=8, fontweight="bold", color="#9a3412", va="center")
+    chart_note = ""
+
+    def sync_banner():
+        draft_count = 0
+        for _slot, sec in built:
+            if hasattr(sec, "draft"):
+                draft_count = len(sec.draft)
+                break
+        if draft_count > 0:
+            banner.set_text(f"Showing old results — {draft_count} unapplied change(s) in My Profile; press Apply to update charts")
+            banner.set_color("#9a3412")
+        elif chart_note:
+            banner.set_text(chart_note)
+            banner.set_color("#9a3412")
+        else:
+            banner.set_text("")
+        if fig.canvas.supports_blit:
+            fig.draw_artist(banner)
+            fig.canvas.blit(fig.bbox)
+        else:
+            fig.canvas.draw_idle()
+
+    store.sync_banner = sync_banner
+
     built = []
     for cls, slot in SECTIONS:
         s = cls(store, schools)
@@ -59,10 +98,12 @@ def build_app(csv=DEFAULT_CSV, shortlist=True, **overrides):
         built.append((slot, s))
 
     def refresh(st, changed=None):
+        nonlocal chart_note
         rows_dirty = changed is None or bool(changed & ROW_KEYS)
         if rows_dirty:
             rows = compute(schools, st)
             store.latest_rows = rows
+            chart_note = _summarize_rows(rows, st)
         else:
             rows = store.latest_rows
 
@@ -79,12 +120,24 @@ def build_app(csv=DEFAULT_CSV, shortlist=True, **overrides):
                 any_rendered = True
 
         if any_rendered:
+            draft_count = 0
+            for _slot, sec in built:
+                if hasattr(sec, "draft"):
+                    draft_count = len(sec.draft)
+                    break
+            if draft_count > 0:
+                banner.set_text(f"Showing old results — {draft_count} unapplied change(s) in My Profile; press Apply to update charts")
+            elif chart_note:
+                banner.set_text(chart_note)
+            else:
+                banner.set_text("")
             fig.canvas.draw_idle()
 
     store.listeners.append(refresh)
     refresh(state, changed=None)
     return fig, store, schools
- 
+
+
 def print_check(csv, overrides):
     schools = load_schools(csv)
     sel = default_selection(schools)
@@ -93,7 +146,8 @@ def print_check(csv, overrides):
     for r in compute(schools, st):
         print(f"{r.rank:>2}. {r.s['ab']:<20} fit {r.fit:>3}  {r.chance:<6} ({r.p:.0%})  tuition {money(r.tuition):>8}"
               f"{'  [no major]' if r.missing_major else ''}{'  [*est earnings]' if r.s['imp'] else ''}")
- 
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--csv", default=DEFAULT_CSV)
