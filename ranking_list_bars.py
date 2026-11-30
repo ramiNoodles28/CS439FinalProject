@@ -1,4 +1,5 @@
 import matplotlib.pyplot as plt
+from matplotlib.transforms import Bbox
 from matplotlib.patches import FancyBboxPatch, Rectangle
 from matplotlib.text import Text
 import numpy as np
@@ -144,19 +145,6 @@ def _setup_bar_tooltips(fig, ax, bounds_ref, fpt=None):
     to display. `bounds_ref` is a dict holding the *current* list of segment
     bounds under the key 'bounds'; each entry is a tuple
     `(x, y, width, height, tooltip_text)` in data coordinates.
-
-    The scene is redrawn in place whenever the ranking changes, so the bounds
-    list is refreshed in place on every draw (see `draw_scene`) while this
-    single motion handler stays connected for the life of the figure.
-
-    Implementation notes
-    --------------------
-    - Hit-testing uses the current data-space bounds (plain numeric checks).
-    - Mouse moves that don't change the hovered segment are no-ops, so there
-      is no per-pixel repaint cost while gliding inside one segment.
-    - Only on enter/leave/segment-switch is a single coalesced full redraw
-      requested via ``draw_idle`` (the standard matplotlib tooltip pattern),
-      which renders the annotation through the normal, reliable draw path.
     """
     if "bounds" not in bounds_ref:
         bounds_ref["bounds"] = []
@@ -164,8 +152,28 @@ def _setup_bar_tooltips(fig, ax, bounds_ref, fpt=None):
         bounds_ref["tip"] = None
     if "key" not in bounds_ref:
         bounds_ref["key"] = None
+    bounds_ref["bg"] = None
     if fpt is None:
         fpt = lambda v: v
+
+    canvas = fig.canvas
+    PAD_PX = 60
+
+    def _region():
+        a, f = ax.bbox, fig.bbox
+        return Bbox.from_extents(
+            max(f.x0, a.x0 - PAD_PX), max(f.y0, a.y0 - PAD_PX),
+            min(f.x1, a.x1 + PAD_PX), min(f.y1, a.y1 + PAD_PX),
+        )
+
+    def on_draw(event):
+        try:
+            bounds_ref["bg"] = canvas.copy_from_bbox(_region())
+            tip = bounds_ref["tip"]
+            if tip is not None:
+                ax.draw_artist(tip)
+        except Exception:
+            bounds_ref["bg"] = None
 
     def on_motion(event):
         idx = -1
@@ -176,13 +184,13 @@ def _setup_bar_tooltips(fig, ax, bounds_ref, fpt=None):
                     break
 
         if idx == bounds_ref["key"]:
-            return  # same segment (or still off); nothing to repaint
+            return
 
         if bounds_ref["tip"] is not None:
             try:
                 bounds_ref["tip"].remove()
             except Exception:
-                pass  # already gone (e.g., scene was redrawn)
+                pass
             bounds_ref["tip"] = None
 
         if idx != -1:
@@ -201,16 +209,25 @@ def _setup_bar_tooltips(fig, ax, bounds_ref, fpt=None):
                     alpha=0.95,
                 ),
                 zorder=10,
+                animated=True,
             )
-
-        # One coalesced full redraw; backends (e.g. TkAgg) handle the
-        # buffer->screen transfer inside their own draw().
-        fig.canvas.draw_idle()
 
         bounds_ref["key"] = idx
 
-    # Return the connection id so the caller can disconnect it on re-render
-    return fig.canvas.mpl_connect("motion_notify_event", on_motion)
+        bg = bounds_ref["bg"]
+        if bg is None:
+            canvas.draw_idle()
+            return
+        region = _region()
+        canvas.restore_region(bg)
+        if bounds_ref["tip"] is not None:
+            ax.draw_artist(bounds_ref["tip"])
+        canvas.blit(region)
+
+    return {
+        "motion": canvas.mpl_connect("motion_notify_event", on_motion),
+        "draw": canvas.mpl_connect("draw_event", on_draw),
+    }
 
 
 def _draw_capsule(ax, x, y, width, height, color, zorder=3):
@@ -269,15 +286,6 @@ def _draw_stacked_metrics_bar(
     Draws the 5-segment horizontal stacked bar inside a rounded UI container.
     Segment widths are proportional to `norm_val` (tuple index 0), while segment
     text labels display the formatted `raw_val` (tuple index 1).
-
-    Any segment whose label does not fit (per `_text_fits_in_bar`) is drawn
-    without text; a `(patch, tooltip_text)` pair is collected for it instead so
-    the value can be revealed on hover.
-
-    Returns
-    -------
-    list of (matplotlib.patches.Patch, str)
-        Tooltip entries for bar segments whose labels were too small to show.
     """
     y0 = yc - bar_height / 2.0
     corner_r = 0.42
@@ -289,7 +297,6 @@ def _draw_stacked_metrics_bar(
     norm_vals = [u[1] for u in unpacked]
     row_sum = sum(norm_vals)
 
-    # 1. Background track container
     _draw_rounded_rect(
         ax,
         x_start,
@@ -304,7 +311,6 @@ def _draw_stacked_metrics_bar(
     if row_sum <= 0:
         return []
 
-    # Determine effective total width of the active stacked bar
     if scale_mode == "normalized" or max_sum <= 0:
         active_total_w = slot_width
         scale_factor = slot_width / row_sum
@@ -312,7 +318,6 @@ def _draw_stacked_metrics_bar(
         active_total_w = slot_width * min(1.0, row_sum / max_sum)
         scale_factor = slot_width / max_sum
 
-    # 2. Clipping mask with rounded outer corners for the active stacked bar
     clip_patch = FancyBboxPatch(
         (x_start + corner_r, y0 + corner_r),
         max(1e-4, active_total_w - 2 * corner_r),
@@ -325,7 +330,6 @@ def _draw_stacked_metrics_bar(
     )
     ax.add_patch(clip_patch)
 
-    # 3. Draw each of the 5 segments left-to-right
     curr_x = x_start
     tooltip_entries = []
     for idx, (key, norm_val, raw_val) in enumerate(unpacked):
@@ -344,7 +348,6 @@ def _draw_stacked_metrics_bar(
         seg_rect.set_clip_path(clip_patch)
         ax.add_patch(seg_rect)
 
-        # Crisp thin separator between adjacent segments
         if idx > 0:
             ax.plot(
                 [curr_x, curr_x],
@@ -354,7 +357,6 @@ def _draw_stacked_metrics_bar(
                 zorder=3.6,
             )
 
-        # Format human-intelligible label (e.g., '$19,318', '27.71%', '$41,266', '57.95%', '938')
         label_str = _format_metric_label(key, norm_val, raw_val)
 
         if _text_fits_in_bar(ax, label_str, seg_w, fontsize=label_fontsize):
@@ -370,7 +372,6 @@ def _draw_stacked_metrics_bar(
                 zorder=4.2,
             )
         else:
-            # Label too wide for this segment: show the value on hover instead
             tooltip_entries.append((seg_rect, f"{METRIC_LABELS[key]}: {label_str}"))
 
         curr_x += seg_w
@@ -389,96 +390,32 @@ def create_ranking_list_figure(
     layout="compact",
     ax=None,
     on_row_click=None,
+    footnote=None,
 ):
-    """
-    Creates a Matplotlib figure displaying a vertical list of N horizontal bar items,
-    with column headers for Ranking, Institution, Residency, the 5-part Stacked Metrics Bar
-    (Tuition, Grad Rate, Earnings, Admit Rate, SAT), Reach/Target/Safety, and Fit Score.
-
-    Parameters
-    ----------
-    items : list of dict
-        List of N dictionaries, each containing:
-        - 'name': str (e.g., 'Purdue')
-        - 'residency': str, optional (e.g., 'In-state')
-        - 'metrics': dict mapping {'tuition', 'grad', 'earning', 'admit', 'sat'}
-                     to `(normalized_float, raw_value_float)` tuples.
-        - 'category': str (e.g., 'Target', 'Safety', 'Reach')
-        - 'fit_score': int or float (0 to 100, e.g., 69)
-
-        The displayed ranking number is derived from each item's position in
-        `items` (1 for the first entry, 2 for the second, ...), so no explicit
-        rank field is required.
-        - 'active': bool, optional (default True; controls left accent bar & row tint)
-        - 'idx': int, optional (the school's index; passed to `on_row_click`)
-    row_pitch : float
-        Vertical distance between row origins in normalized units.
-    row_height : float
-        Height of each horizontal bar in normalized units.
-    scale_mode : str
-        'relative' (scales stacked bars against the max total score)
-        or 'normalized' (stretches each row's stacked bar to 100% of the slot width).
-    show_headers : bool
-        Whether to render the column headers and metric legend above the first row.
-    dpi : int
-        Resolution of the output figure.
-    save_path : str or None
-        If provided, saves the figure to this path.
-    layout : str
-        How to present the content relative to the 16:4 (FIG_RATIO) frame:
-        - 'frame': keep the content at its natural, undistorted proportions
-          and force the *window* to 4:1; equal aspect centers the content
-          (filling the frame's height) with side letterboxing. No squish/stretch.
-        - 'compact': keep the column layout, compact the vertical spacing so
-          the content itself fills 4:1 (rows get shorter).
-        - 'widen': keep the natural row sizes and stretch the horizontal axis
-          (more column width / spacing) until the content is 4:1.
-        - 'natural': no aspect forcing; the figure matches the content's own
-          aspect ratio.
-
-        Default is 'compact'.
-    on_row_click : callable or None
-        If given, clicking a school's row calls `on_row_click(item['idx'])`
-        (the dashboard uses this to send the school to the head-to-head).
-
-    Returns
-    -------
-    fig, ax : tuple
-        The Matplotlib Figure and Axes objects.
-    """
     n = len(items)
     if n == 0:
         raise ValueError("The `items` list must contain at least one element.")
 
-    # Interactive state: current display order + active sort. `order` holds the
-    # original item indices in top-to-bottom display order. `clickable` maps a
-    # header Text's id() to the sort key it triggers (rebuilt each draw).
-    # Fixed rank tied to fit score (independent of the current sort). Rank 1 =
-    # highest fit score; ties keep their original input order (stable sort).
-    # The left rank badge always shows this fit-based rank, even when the list
-    # is re-sorted by another metric.
     fit_order = sorted(range(len(items)), key=lambda i: -float(items[i].get("fit_score", 0)))
     fit_rank = {orig: rank for rank, orig in enumerate(fit_order, start=1)}
 
     state = {
-        "order": list(fit_order),   # default view: sorted by fit score, highest first
+        "order": list(fit_order),
         "sort_key": "fit_score",
         "sort_dir": "desc",
         "clickable": {},
-        "row_clicks": {},   # row background patch id() -> school idx (rebuilt each draw)
+        "row_clicks": {},
     }
     tip_holder = {"bounds": []}
 
     header_extra = 2.4 if show_headers else 0.0
     base_total_width = 100.0
     base_fig_width = 14.8
-    FIG_RATIO = 16.0 / 4.0  # requested 16:4 figure window aspect (width:height)
+    FIG_RATIO = 16.0 / 4.0
     total_width = base_total_width
     total_height = (n - 1) * row_pitch + row_height + header_extra
 
     fig_width = base_fig_width
-    # Fixed 16:4 window; equal aspect keeps the content undistorted (centered
-    # with side padding if the row list's own aspect is narrower than 16:4).
     fig_height = fig_width / FIG_RATIO
 
     owns_figure = ax is None
@@ -488,10 +425,6 @@ def create_ranking_list_figure(
         ax.set_facecolor("#FFFFFF")
     else:
         fig = ax.figure
-        # Drop handlers a previous render attached to this same axes so
-        # re-rendering (dashboard state changes) doesn't stack motion/pick/resize
-        # callbacks on the shared canvas. mpl_disconnect needs the connection
-        # ids that mpl_connect returned (not the handler functions).
         for _cid in getattr(ax, "_rlb_cids", {}).values():
             fig.canvas.mpl_disconnect(_cid)
 
@@ -500,7 +433,6 @@ def create_ranking_list_figure(
     ax.set_aspect("equal")
     ax.axis("off")
 
-    # Core UI Palette
     TEAL = "#138A72"
     BG_ACTIVE = "#F1F7F6"
     BG_INACTIVE = "#F8FAFC"
@@ -511,13 +443,11 @@ def create_ranking_list_figure(
 
     CATEGORY_STYLES = {
         "Target": {"bg": "#E5ECFA", "fg": "#356AE6"},
+        "Likely": {"bg": "#E3F5EC", "fg": "#138A72"},
         "Safety": {"bg": "#E3F5EC", "fg": "#138A72"},
         "Reach":  {"bg": "#FDECEB", "fg": "#D9383A"},
     }
 
-    # Horizontal anchor coordinates (normalized width). The Institution column
-    # is sized to the widest school name so it never overlaps Residency; every
-    # column to its right is shifted by the resulting `col_delta`.
     X_LEFT_BAR = 0.8
     W_ACCENT = 0.55
 
@@ -527,17 +457,6 @@ def create_ranking_list_figure(
     X_RESIDENCY_MIN = 23.0
     X_STACK_MIN = 29.7
 
-    # Size the left columns to their widest text (data units) so neither the
-    # Institution name nor the Residency label can overlap its neighbour. The
-    # positions are floored at the original design values so short labels keep
-    # their generous default spacing. fig_width scales with total_width, so the
-    # data-units-per-point ratio (and thus these measurements) stays constant.
-    #
-    # TODO(ranking-list): this dynamic column auto-sizing is NOT reliably
-    #    preventing the Institution / Residency overlap when rendered -- the
-    #    measured text widths and the final drawn layout don't always line up,
-    #    so the name can still bleed into the Residency column. Parking this
-    #    for now; revisit before final polish.
     NAME_FONT = 11.0
     RESIDENCY_FONT = 9.2
     max_name_width = max(
@@ -554,7 +473,6 @@ def create_ranking_list_figure(
 
     total_width = base_total_width + col_delta
 
-    # Horizontal Stacked Bar slot
     W_STACK_SLOT = 44.2
     H_STACK_BAR = 2.15
 
@@ -564,13 +482,6 @@ def create_ranking_list_figure(
     W_TRACK = 12.2
     W_BAR = total_width - 2.0 * X_LEFT_BAR
 
-    # --- Fit the layout to a 16:4 (FIG_RATIO) frame -------------------------
-    # The row list's natural aspect is ~2.6:1 for 10 rows. Two ways to reach
-    # 4:1 while keeping an undistorted, equal-aspect render:
-    #   'compact': shrink the vertical layout so content height reaches 4:1.
-    #   'widen'  : keep natural row sizes and stretch the horizontal axis so
-    #              content width reaches 4:1 (more column width/spacing).
-    #   'natural': leave the content at its own aspect (no 4:1 forcing).
     ymargin = 0.5
     natural_total_height = (n - 1) * row_pitch + row_height + header_extra
     h_scale = 1.0
@@ -578,7 +489,6 @@ def create_ranking_list_figure(
     draw_frame = False
 
     if layout == "widen":
-        # Widen so the full data range (content + top/bottom margins) is 4:1.
         target_total_width = (natural_total_height + 2.0 * ymargin) * FIG_RATIO
         h_scale = max(1.0, target_total_width / total_width)
         X_LEFT_BAR *= h_scale
@@ -596,8 +506,6 @@ def create_ranking_list_figure(
         W_BAR = total_width - 2.0 * X_LEFT_BAR
         total_height = natural_total_height
     elif layout == "compact":
-        # Content + top/bottom margins should equal total_width/FIG_RATIO so the
-        # whole data range is exactly 4:1.
         target_total_height = total_width / FIG_RATIO - 2.0 * ymargin
         v_scale = target_total_height / natural_total_height
         row_pitch *= v_scale
@@ -606,29 +514,10 @@ def create_ranking_list_figure(
         H_STACK_BAR *= v_scale
         total_height = (n - 1) * row_pitch + row_height + header_extra
     elif layout == "frame":
-        # LOCK the frame at FIG_RATIO: make the *data range* exactly FIG_RATIO
-        # so equal aspect keeps the axes box 4:1 at ANY window size (it resizes
-        # to fit the window and stays 4:1).
-        #
-        # Filling a wide 4:1 frame well: keep the left columns (rank / name /
-        # residency) and the right block (category / fit) at their natural size
-        # and height (no squish), anchor the right block to the frame's right
-        # edge, and let the stacked bar -- the centerpiece -- absorb the extra
-        # width so it fills the middle. A thin border marks the locked frame.
         total_height = natural_total_height
         data_W = (natural_total_height + 2.0 * ymargin) * FIG_RATIO
         total_width = data_W
-        # Comfortable side margin as a FRACTION of the frame width. Because the
-        # frame can be far wider than the 100-unit base layout, a fixed data-unit
-        # margin would be only ~2% of the frame (a sliver that a display edge
-        # clips at fullscreen). A constant fraction keeps a constant physical
-        # margin at any window/resolution size.
         side_margin = total_width * 0.045
-        # The left columns sit at base (100-unit) positions, so in this much
-        # wider frame they'd be only ~2% from the left edge. Shift the whole
-        # left block right so its leftmost element (the "Ranking" header) starts
-        # at side_margin; the stacked bar -- the centerpiece -- absorbs the
-        # difference so it still fills the middle.
         hdr_half = _text_width_data_units(ax, "Ranking", 8.5) / 2.0
         base_leftmost = X_RANK_CENTER - hdr_half
         shift = max(0.0, side_margin - base_leftmost)
@@ -636,7 +525,6 @@ def create_ranking_list_figure(
         X_NAME += shift
         X_RESIDENCY += shift
         X_STACK_START += shift
-        # Right block (category + fit) anchored to the frame's right edge.
         frame_right = total_width - side_margin
         X_TRACK_START = frame_right - W_TRACK
         X_GAUGE_TEXT = X_TRACK_START - 2.4
@@ -646,12 +534,9 @@ def create_ranking_list_figure(
         X_LEFT_BAR = side_margin
         W_BAR = total_width - 2.0 * side_margin
         draw_frame = True
-    else:  # "natural"
+    else:
         total_height = natural_total_height
 
-    # Size the figure. In frame/widen/compact the *window* is FIG_RATIO; for
-    # frame the content is centered inside it, while widen/compact fill it.
-    # In natural mode the window matches the content's own aspect.
     fig_width = base_fig_width * (total_width / base_total_width)
     if layout in ("widen", "compact", "frame"):
         fig_height = fig_width / FIG_RATIO
@@ -662,7 +547,6 @@ def create_ranking_list_figure(
     ax.set_xlim(0, total_width)
     ax.set_ylim(-ymargin, total_height + ymargin)
 
-    # Compute maximum normalized sum across rows for consistent scaling in 'relative' mode
     row_sums = []
     for item in items:
         m = item.get("metrics", {})
@@ -670,27 +554,14 @@ def create_ranking_list_figure(
     raw_max = max(row_sums) if row_sums else 1.0
     max_sum = max(raw_max * 1.04, np.ceil(raw_max * 4.0) / 4.0) if raw_max > 0 else 1.0
 
-    # ---- Click-to-sort ----------------------------------------------------
-    # The header labels for the 5 metrics + Fit Score are clickable. Clicking
-    # one re-ranks the list by that feature; clicking the same label again
-    # toggles between highest-first and lowest-first; clicking a different
-    # label resets to highest-first. `state` tracks the current order/sort.
-
     def _sort_value(idx, key):
         if key == "fit_score":
             return float(items[idx].get("fit_score", 0))
         return _unpack_metric_entry(items[idx].get("metrics", {}).get(key))[0]
 
-    # Font sizes are defined relative to the design canvas width so the layout
-    # looks identical (same relative density) at ANY window/resolution size.
-    # When the window is resized, draw_scene() re-runs and fpt() rescales fonts
-    # to the current width, keeping text ~ the same fraction of each column.
     DESIGN_W = max(fig_width, 1e-6)
 
     def fpt(base):
-        # Scale fonts to the *actual drawn axes width*, not the whole figure, so
-        # the text-to-box ratio matches the design whether the panel is standalone
-        # or embedded in a slot (and keeps scaling correctly on window resize).
         ax_w_in = _axes_drawn_width_in(ax)
         return base * (ax_w_in / DESIGN_W)
 
@@ -703,17 +574,15 @@ def create_ranking_list_figure(
         ax.axis("off")
 
         tip_holder["bounds"] = []
-        tip_holder["tip"] = None  # drop any stale hover annotation on redraw
+        tip_holder["tip"] = None
         tip_holder["key"] = None
         clickable = {}
         state["row_clicks"] = {}
 
-        # ---- Header row (re-rendered on every redraw so it stays in sync) ----
         if show_headers:
             header_y = (n - 1) * row_pitch + row_height + 1.15 * v_scale
             divider_y = (n - 1) * row_pitch + row_height + 0.35 * v_scale
 
-            # Subtle bottom border under the header row
             ax.plot(
                 [X_LEFT_BAR, X_LEFT_BAR + W_BAR],
                 [divider_y, divider_y],
@@ -722,7 +591,6 @@ def create_ranking_list_figure(
                 zorder=2,
             )
 
-            # Left column headers: Ranking, Institution, Residency
             ax.text(X_RANK_CENTER, header_y, "Ranking", color=HEADER_COLOR, fontsize=fpt(8.5),
                     fontweight="bold", ha="center", va="center", zorder=3)
             ax.text(X_NAME, header_y, "Institution", color=HEADER_COLOR, fontsize=fpt(8.5),
@@ -730,21 +598,13 @@ def create_ranking_list_figure(
             ax.text(X_RESIDENCY, header_y, "Residency", color=HEADER_COLOR, fontsize=fpt(8.5),
                     fontweight="bold", ha="left", va="center", zorder=3)
 
-            # Stacked-bar metric legend: Tuition, Grad Rate, Earnings, Admit Rate, SAT.
-            # Each (dot + label) item is centered within its equal share of the bar's
-            # width, so the legend stays spread out and readable at any frame width.
-            # Each label is a clickable sort target.
-            # --- Sort affordance (clean / modern) --------------------------------
-            # Every sortable column carries a faint up/down glyph (clickable hint).
-            # The active column instead shows a solid directional arrow in an accent
-            # color:  ↓ highest-first (descending),  ↑ lowest-first (ascending).
-            # When no column is active, all show the faint glyph = original order.
-            SORT_ACTIVE = "#0D9488"   # accent for the active sort column
-            SORT_HINT = "#B4BCC8"     # faint marker on sortable, inactive columns
+            SORT_ACTIVE = "#0D9488"
+            SORT_HINT = "#B4BCC8"
+
             def _sort_marker(key):
                 if state["sort_key"] == key:
                     return ("\u2193" if state["sort_dir"] == "desc" else "\u2191"), True
-                return "\u2195", False   # faint up-down = sortable, currently unsorted
+                return "\u2195", False
 
             cell_w = W_STACK_SLOT / len(METRIC_KEYS)
             dot_w, dot_h = 1.15 * h_scale, 0.75 * v_scale
@@ -773,7 +633,6 @@ def create_ranking_list_figure(
                 mk.set_picker(True)
                 clickable[id(mk)] = key
 
-            # Right column headers: Feasibility and Fit Score
             ax.text(X_BADGE_CENTER, header_y, "Feasibility",
                     color=HEADER_COLOR, fontsize=fpt(8.2), fontweight="bold",
                     ha="center", va="center", zorder=3)
@@ -796,7 +655,6 @@ def create_ranking_list_figure(
 
         state["clickable"] = clickable
 
-        # ---- Rows, drawn in the current display order ----
         for display_idx, orig_idx in enumerate(state["order"]):
             item = items[orig_idx]
             y0 = (n - 1 - display_idx) * row_pitch
@@ -805,8 +663,6 @@ def create_ranking_list_figure(
             is_active = item.get("active", True)
             row_bg = BG_ACTIVE if is_active else BG_INACTIVE
 
-            # 1. Row background container (clickable when on_row_click is given,
-            #    so clicking anywhere on the row sends the school to the head-to-head)
             row_patch = ax.add_patch(
                 Rectangle((X_LEFT_BAR, y0), W_BAR, row_height,
                           facecolor=row_bg, edgecolor="none", zorder=1)
@@ -815,22 +671,18 @@ def create_ranking_list_figure(
                 row_patch.set_picker(True)
                 state["row_clicks"][id(row_patch)] = item["idx"]
 
-            # 2. Far-left vertical teal status bar
             if is_active:
                 ax.add_patch(
                     Rectangle((X_LEFT_BAR, y0), W_ACCENT, row_height,
                               facecolor=TEAL, edgecolor="none", zorder=2)
                 )
 
-            # 3. Rank badge -- fixed rank by fit score (constant, not the
-            #    current display position, so it stays stable across re-sorts).
             rank_w, rank_h = 1.65 * h_scale, 2.25 * v_scale
             _draw_capsule(ax, X_RANK_CENTER - rank_w / 2.0, yc - rank_h / 2.0,
                           rank_w, rank_h, color=TEAL, zorder=3)
             ax.text(X_RANK_CENTER, yc, str(fit_rank[orig_idx]), color="#FFFFFF",
                     fontsize=fpt(9.5), fontweight="bold", ha="center", va="center", zorder=4)
 
-            # 4. Primary Name Label & Residency descriptor
             ax.text(X_NAME, yc, str(item.get("name", "")), color=TEXT_PRIMARY,
                     fontsize=fpt(11.0), fontweight="bold", ha="left", va="center", zorder=3)
             residency = item.get("residency", "")
@@ -838,8 +690,6 @@ def create_ranking_list_figure(
                 ax.text(X_RESIDENCY, yc, str(residency), color=TEXT_MUTED,
                         fontsize=fpt(9.2), ha="left", va="center", zorder=3)
 
-            # 5. Embedded 5-Segment Horizontal Stacked Bar
-            #    Segments whose labels don't fit collect a hover-tooltip bound here.
             metrics_dict = item.get("metrics", {})
             entries = _draw_stacked_metrics_bar(
                 ax=ax, x_start=X_STACK_START, yc=yc, slot_width=W_STACK_SLOT,
@@ -853,7 +703,6 @@ def create_ranking_list_figure(
                      patch.get_width(), patch.get_height(), tip_text)
                 )
 
-            # 6. Classification Pill Badge (e.g., 'Target', 'Reach', 'Safety')
             cat = str(item.get("category", "Target"))
             style = CATEGORY_STYLES.get(cat, CATEGORY_STYLES["Target"])
             pill_w, pill_h = 4.6 * h_scale, 1.95 * v_scale
@@ -864,7 +713,6 @@ def create_ranking_list_figure(
             ax.text(X_BADGE_CENTER, yc, cat, color=style["fg"], fontsize=fpt(9.0),
                     fontweight="bold", ha="center", va="center", zorder=4)
 
-            # 7. Fit Score Value & Horizontal Progress Bar
             fit_score_val = float(item.get("fit_score", 0))
             fit_score_clamped = max(0.0, min(100.0, fit_score_val))
             ax.text(X_GAUGE_TEXT, yc, f"{int(round(fit_score_val))}", color=TEXT_PRIMARY,
@@ -877,8 +725,6 @@ def create_ranking_list_figure(
                 _draw_capsule(ax, X_TRACK_START, yc - track_h / 2.0, max(track_h, fill_w),
                               track_h, color=TEAL, zorder=4)
 
-        # Visible frame border (locked 4:1 with the data range). Drawn last so
-        # it sits on top and always outlines the 4:1 panel at any window size.
         if draw_frame:
             ax.add_patch(
                 Rectangle(
@@ -887,18 +733,18 @@ def create_ranking_list_figure(
                 )
             )
 
+        if footnote:
+            ax.text(0.0, -0.015, footnote, transform=ax.transAxes, ha="left", va="top",
+                    fontsize=fpt(8.2), fontweight="bold", color="#9A3412", zorder=7)
+
         fig.canvas.draw_idle()
 
     def on_click(event):
-        # `event` is a PickEvent (fired by matplotlib's picker when a pickable
-        # artist -- one of the header labels -- is clicked). `event.artist` is
-        # the picked Text; `event.mouseevent` carries the originating click.
         artist = event.artist
         mouse = getattr(event, "mouseevent", None)
         if mouse is not None and getattr(mouse, "button", 1) not in (1, None):
-            return  # ignore right/middle clicks
+            return
 
-        # A click on a school's row sends that school to the head-to-head
         school_idx = state["row_clicks"].get(id(artist))
         if school_idx is not None:
             on_row_click(school_idx)
@@ -910,7 +756,6 @@ def create_ranking_list_figure(
         if key is None:
             return
 
-        # Re-clicking the same title toggles direction; a new title starts desc.
         if state["sort_key"] == key:
             state["sort_dir"] = "asc" if state["sort_dir"] == "desc" else "desc"
         else:
@@ -921,41 +766,27 @@ def create_ranking_list_figure(
         state["order"] = sorted(range(n), key=lambda i: sign * _sort_value(i, key))
         draw_scene()
 
-    # Wire the (single, persistent) hover-tooltip + click handlers, then render.
     if owns_figure:
         plt.subplots_adjust(left=0.0, right=1.0, top=1.0, bottom=0.0)
-    motion_cid = _setup_bar_tooltips(fig, ax, tip_holder, fpt)
-    # Header labels are pickable; matplotlib reports a clicked pickable artist
-    # via the `pick_event` signal (the button-press event itself does not
-    # carry `artist` in modern matplotlib), so we listen for pick events.
+    tip_cids = _setup_bar_tooltips(fig, ax, tip_holder, fpt)
     pick_cid = fig.canvas.mpl_connect("pick_event", on_click)
 
-    # Re-render on window resize so fonts rescale to the new canvas width and
-    # the layout keeps the same relative density at any screen/resolution size.
     def _on_resize(event):
         draw_scene()
 
     resize_cid = fig.canvas.mpl_connect("resize_event", _on_resize)
 
-    # Remember the connection ids from this pass so a later render into the same
-    # axes can disconnect them first (prevents stacking on the shared canvas).
-    ax._rlb_cids = {"motion": motion_cid, "pick": pick_cid, "resize": resize_cid}
+    ax._rlb_cids = {**tip_cids, "pick": pick_cid, "resize": resize_cid}
 
     draw_scene()
 
     if save_path:
-        # Save the full figure (no tight-crop) so the output file keeps the
-        # exact 16:4 aspect; the content already fills the axes edge-to-edge.
         fig.savefig(save_path, dpi=dpi)
 
     return fig, ax
 
 
-# ---------------------------------------------------------------------------
-# Dashboard section: renders the ranking list into a main.py slot
-# ---------------------------------------------------------------------------
-
-_CHANCE_TO_CATEGORY = {"Likely": "Safety", "Target": "Target", "Reach": "Reach"}
+_CHANCE_TO_CATEGORY = {"Likely": "Likely", "Target": "Target", "Reach": "Reach"}
 
 
 def build_ranking_items(rows):
@@ -969,7 +800,7 @@ def build_ranking_items(rows):
     items = []
     for r in rows:
         items.append({
-            "name": r.s["ab"],
+            "name": r.s["ab"] + (" *" if getattr(r, "missing_major", False) else ""),
             "residency": "In-state" if r.resident else "Out-of-state",
             "metrics": create_school_metrics(r.idx, r.resident),
             "category": _CHANCE_TO_CATEGORY.get(r.chance, "Target"),
@@ -981,29 +812,19 @@ def build_ranking_items(rows):
 
 
 class RankingBars:
-    """Dashboard section for the 'ranking' slot.
-
-    Renders the full interactive ranking list (per-segment value labels, hover
-    tooltips for small segments, click-to-sort on each metric + Fit Score,
-    locked 4:1 layout) by delegating to create_ranking_list_figure with
-    ax=provided. Fit scores and feasibility come from core.compute(); the 5
-    metric (normalized, raw) pairs come from ranking_core.
-    """
+    """Dashboard section for the 'ranking' slot."""
 
     def __init__(self, store, schools):
         self.store = store
         self.schools = schools
 
     def build(self, fig, spec):
-        # Left-align the panel: place a 4:1 axes anchored at the slot's left
-        # edge (capped to the slot) so the list fills it and sits flush-left
-        # instead of being centered by matplotlib's equal-aspect letterboxing.
         pos = spec.get_position(fig)
         figw = fig.get_figwidth()
         figh = fig.get_figheight()
         slot_w = pos.width * figw
         slot_h = pos.height * figh
-        box_w = min(slot_w, slot_h * 4.0)  # 4:1, capped by the slot
+        box_w = min(slot_w, slot_h * 4.0)
         self.ax = fig.add_axes([pos.x0, pos.y0, box_w / figw, slot_h / figh])
         self.ax.axis("off")
 
@@ -1015,7 +836,11 @@ class RankingBars:
             self.ax.text(0.5, 0.5, "No schools selected", ha="center", va="center",
                          color="#6b7487", transform=self.ax.transAxes)
             return
+        note = None
+        if any(getattr(r, "missing_major", False) for r in rows):
+            note = "* No program in your chosen major; fit score reduced 8%"
         create_ranking_list_figure(
             items, ax=self.ax, scale_mode="relative", show_headers=True,
             layout="compact", on_row_click=self.store.pick_school,
+            footnote=note,
         )
