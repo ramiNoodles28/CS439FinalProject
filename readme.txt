@@ -1,13 +1,8 @@
 yo
 
-tooltip
-- handles hover interaction, and display tooltip
 
 filterMenu
 - allows user to select filters
-
-mainPlot
-- display data based on filtered data
 
 core
 - cleans data, standardizes scores/weights respectively and hold school information by row for easy access and implementation by each section
