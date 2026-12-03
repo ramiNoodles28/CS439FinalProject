@@ -661,7 +661,10 @@ def create_ranking_list_figure(
             yc = y0 + row_height / 2.0
 
             is_active = item.get("active", True)
-            row_bg = BG_ACTIVE if is_active else BG_INACTIVE
+            cat = str(item.get("category", "Target"))
+            style = CATEGORY_STYLES.get(cat, CATEGORY_STYLES["Target"])
+            active_color = style["fg"]
+            row_bg = style["bg"] if is_active else BG_INACTIVE
 
             row_patch = ax.add_patch(
                 Rectangle((X_LEFT_BAR, y0), W_BAR, row_height,
@@ -674,12 +677,12 @@ def create_ranking_list_figure(
             if is_active:
                 ax.add_patch(
                     Rectangle((X_LEFT_BAR, y0), W_ACCENT, row_height,
-                              facecolor=TEAL, edgecolor="none", zorder=2)
+                              facecolor=active_color, edgecolor="none", zorder=2)
                 )
 
             rank_w, rank_h = 1.65 * h_scale, 2.25 * v_scale
             _draw_capsule(ax, X_RANK_CENTER - rank_w / 2.0, yc - rank_h / 2.0,
-                          rank_w, rank_h, color=TEAL, zorder=3)
+                          rank_w, rank_h, color=active_color, zorder=3)
             ax.text(X_RANK_CENTER, yc, str(fit_rank[orig_idx]), color="#FFFFFF",
                     fontsize=fpt(9.5), fontweight="bold", ha="center", va="center", zorder=4)
 
@@ -703,8 +706,6 @@ def create_ranking_list_figure(
                      patch.get_width(), patch.get_height(), tip_text)
                 )
 
-            cat = str(item.get("category", "Target"))
-            style = CATEGORY_STYLES.get(cat, CATEGORY_STYLES["Target"])
             pill_w, pill_h = 4.6 * h_scale, 1.95 * v_scale
             _draw_rounded_rect(
                 ax, X_BADGE_CENTER - pill_w / 2.0, yc - pill_h / 2.0, pill_w, pill_h,
