@@ -5,7 +5,7 @@ import pandas as pd
 #Colors/Formatting
 LIKELY, TARGET, REACH = "#2f9e5a", "#3b6fd4", "#d93636"
 CHANCE_COLOR = {"Likely": LIKELY, "Target": TARGET, "Reach": REACH}
-A_COLOR, B_COLOR = "#0f8f7a", "#4f46e5"            #school compare colros
+A_COLOR, B_COLOR = "#2563eb", "#f97316"   # blue, orange
 OVER_BUDGET, TEXT, MUTED, GRID = REACH, "#1b2333", "#6b7487", "#e3e7ef"
 def money(v): return f"${v:,.0f}"
 def money_k(v, _=None): return f"${v/1000:.0f}K"
