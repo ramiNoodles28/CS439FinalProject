@@ -151,7 +151,8 @@ class Store:
             p.append(idx)
         else:
             p[self.state.pair_target] = idx
-        self.update(pair=p, pair_target=1)
+        # Switch to the other side so the next click changes the other school
+        self.update(pair=p, pair_target=1 - p.index(idx))
 
 #SAT/ACT CONVERSION TABLE
 _CT = [(770,16),(830,17),(880,18),(920,19),(960,20),(1000,21),(1040,22),(1080,23),(1120,24),(1160,25),(1200,26),

@@ -4,6 +4,9 @@ from matplotlib.patches import Rectangle, FancyBboxPatch
 from core import A_COLOR, B_COLOR, TEXT, MUTED, GRID, CHANCE_COLOR, SIZE_LABELS
 from core import money, pct, tuition_for, chance, size_index, test_sat
 
+# Same font sizes as Cost vs Earnings so the titles match
+from cost_earnings import FONT
+
 METRICS = [
     ("Sticker tuition", "tuition", "money", False, 0, 75000),
     ("Earnings (10 yr)", "earn", "money", True, 0, 130000),
@@ -16,6 +19,9 @@ METRICS = [
 
 GAP = 0.03
 
+# How far to move the section left, closer to Cost vs Earnings (fraction of the window width)
+SHIFT_LEFT = 0.035
+
 
 class CollegeComparison:
     def __init__(self, store, schools):
@@ -23,16 +29,40 @@ class CollegeComparison:
         self.schools = schools
 
     def build(self, fig, spec):
-        subgrid = spec.subgridspec(3, 1, hspace=0.06, height_ratios=[1, 6, 2.3])
+        # Same top/bottom split as Cost vs Earnings so the two titles line up
+        outer = spec.subgridspec(2, 1, height_ratios=[2.4, 9], hspace=.14)
+        subgrid = outer[1].subgridspec(2, 1, hspace=0.06, height_ratios=[6, 2.3])
 
-        self.head = fig.add_subplot(subgrid[0, 0])
+        # Title, with the click hint under it (the draw methods fill in the hint)
+        self.top = fig.add_subplot(outer[0])
+        self.top.axis("off")
+        self.top.text(0, .96, "Head-to-Head", fontsize=FONT["title"], fontweight="bold", va="top",
+                      transform=self.top.transAxes)
+        self.hint = self.top.text(0, .64, "", fontsize=FONT["sub"], color=MUTED, va="top",
+                                  transform=self.top.transAxes)
+
+        # School name boxes go in the bottom of the title area, where Cost vs Earnings has its buttons
+        pos = self.top.get_position()
+        self.head = fig.add_axes([pos.x0, pos.y0 - .24 * pos.height, pos.width, .64 * pos.height])
         self.head.axis("off")
 
-        self.ax = fig.add_subplot(subgrid[1, 0])
+        self.ax = fig.add_subplot(subgrid[0, 0])
         self.ax.axis("off")
 
-        self.banner = fig.add_subplot(subgrid[2, 0])
+        self.banner = fig.add_subplot(subgrid[1, 0])
         self.banner.axis("off")
+
+        # Stretch the bars to the same height as the Cost vs Earnings chart, then hang the bottom rows
+        # below it so the line above "Your chance" (5% down the banner) is level with that chart's x axis
+        chart = outer[1].get_position(fig)
+        bottom_h = self.banner.get_position().height
+        self.ax.set_position([chart.x0, chart.y0, chart.width, chart.height])
+        self.banner.set_position([chart.x0, chart.y0 - .95 * bottom_h, chart.width, bottom_h])
+
+        # Move the whole section left to leave room for the chart on the right
+        for part in [self.top, self.head, self.ax, self.banner]:
+            pos = part.get_position()
+            part.set_position([pos.x0 - SHIFT_LEFT, pos.y0, pos.width, pos.height])
 
         fig.canvas.mpl_connect("button_press_event", self.on_click)
 
@@ -89,7 +119,6 @@ class CollegeComparison:
 
         head.set_xlim(-1, 1)
         head.set_ylim(0, 1)
-        head.text(0, 1.15, "HEAD-TO-HEAD", ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
         width = 1 - GAP
         head.add_patch(Rectangle((-1, 0.1), width, 0.8, facecolor=GRID, edgecolor="none"))
         head.add_patch(Rectangle((GAP, 0.1), width, 0.8, facecolor=GRID, edgecolor="none"))
@@ -123,14 +152,13 @@ class CollegeComparison:
             bottom.text(0, y, label, ha="center", va="center", fontsize=7.5, color=TEXT)
             bottom.text(-0.5, y, "—", ha="center", va="center", fontsize=8, color=MUTED)
             bottom.text(0.5, y, "—", ha="center", va="center", fontsize=8, color=MUTED)
-        bottom.text(0, 3.6, "Click schools in the ranking to compare them", ha="center", va="center",
-                    fontsize=7.5, color=MUTED)
+        # Hint under the title for how to fill it in
+        self.hint.set_text("Click schools in the ranking to compare them")
 
     def draw_header(self, school_a, school_b, target):
         head = self.head
         head.set_xlim(-1, 1)
         head.set_ylim(0, 1)
-        head.text(0, 1.15, "HEAD-TO-HEAD", ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
 
         self.draw_name_box(school_a, -1, A_COLOR, "left", target == 0)
         self.draw_name_box(school_b, GAP, B_COLOR, "right", target == 1)
@@ -139,7 +167,8 @@ class CollegeComparison:
         head = self.head
         width = 1 - GAP
         if targeted:
-            head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor="#8a93a6", linewidth=1.2))
+            head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor="#374151", linewidth=2,
+                                     clip_on=False))
         else:
             head.add_patch(Rectangle((x, 0.1), width, 0.8, facecolor=color, edgecolor="none"))
 
@@ -251,7 +280,9 @@ class CollegeComparison:
             bottom.text(-0.5, y, a_text, ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
             bottom.text(0.5, y, b_text, ha="center", va="center", fontsize=8, fontweight="bold", color=TEXT)
 
-        replace_name = school_a["ab"] if state.pair_target == 0 else school_b["ab"]
-        bottom.text(0, 3.6, f"Click a ranking row to replace {replace_name} · Click a header box to switch side",
-                    ha="center", va="center", fontsize=7.2, color=MUTED)
+        # Hint under the title, shortened so it fits
+        replace_name = str(school_a["ab"] if state.pair_target == 0 else school_b["ab"])
+        if len(replace_name) > 20:
+            replace_name = replace_name[:17] + "..."
+        self.hint.set_text(f"Click a ranking row to replace {replace_name} · click a name to switch side")
 
