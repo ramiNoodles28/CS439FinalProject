@@ -204,7 +204,7 @@ class CostEarnings:
         self._styled = mode
         for m, b in self.buttons.items():
             on = m == mode
-            b.color = b.hovercolor = A_COLOR if on else "#eef1f6"
+            b.color = b.hovercolor = "#6b7280" if on else "#eef1f6"   # selected button: grey with white text
             b.ax.set_facecolor(b.color); b.label.set_color("white" if on else MUTED)
 
     # ------------------------------------------------------------------ hover tooltip

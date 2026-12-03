@@ -25,9 +25,9 @@ def _best_value_subline(r, budget=None):
 
 CARDS = [
     ("Best Value", A_COLOR, _best_value_score, _best_value_subline),
-    ("Top Earnings", TARGET, lambda r, _b=None: r.s["earn"],
+    ("Top Earnings", A_COLOR, lambda r, _b=None: r.s["earn"],
      lambda r, _b=None: f"10-yr median earnings: {money(r.s['earn'])}{'* (est.)' if r.s['imp'] else ''}"),
-    ("Highest Graduation Rate", B_COLOR, lambda r, _b=None: r.s["gr"],
+    ("Highest Graduation Rate", A_COLOR, lambda r, _b=None: r.s["gr"],
      lambda r, _b=None: f"4-yr grad rate (150% time): {pct(r.s['gr'])}"),
     ("Best Match", A_COLOR, lambda r, _b=None: -r.rank,
      lambda r, _b=None: f"Fit score: {r.fit} / 100"),
