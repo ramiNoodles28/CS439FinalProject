@@ -1,5 +1,6 @@
 from matplotlib.patches import Rectangle
 from core import A_COLOR, B_COLOR, TARGET, TEXT, MUTED, GRID, money, pct
+from ranking_list_bars import CATEGORY_STYLES
 
 
 TITLE = "College Finder"
@@ -77,13 +78,13 @@ class MetricCards:
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
             ax.add_patch(Rectangle((.003, .01), .994, .98, facecolor="white", edgecolor=GRID, linewidth=1, clip_on=False))
-            ax.add_patch(Rectangle((.003, .95), .994, .04, facecolor=color, edgecolor="none", clip_on=False))
-            ax.text(.06, .8, label, fontsize=8, fontweight="bold", color=color, ha="left", va="center")
-
+            bar = Rectangle((.003, .95), .994, .04, facecolor=color, edgecolor="none", clip_on=False)
+            ax.add_patch(bar)
+            label_txt = ax.text(.06, .8, label, fontsize=8, fontweight="bold", color=color, ha="left", va="center")
             main_txt = ax.text(.06, .46, "—", fontsize=15, fontweight="bold", color=MUTED, ha="left", va="center")
             sub_txt = ax.text(.06, .16, "", fontsize=7.2, color=MUTED, ha="left", va="center")
             self.axes.append(ax)
-            self._card_artists.append((main_txt, sub_txt))
+            self._card_artists.append((main_txt, sub_txt, bar, label_txt))
 
     def render(self, rows, state, changed=None):
         if changed is not None and not (changed & ROW_KEYS):
@@ -91,8 +92,13 @@ class MetricCards:
 
         budget = getattr(state, "budget", None)
         winners = pick_winners(rows, budget=budget)
-        for (_, _, _, subline), row, (main_txt, sub_txt) in zip(CARDS, winners, self._card_artists):
+        for (_, _, _, subline), row, (main_txt, sub_txt, bar, label_txt) in zip(CARDS, winners, self._card_artists):
+            style = CATEGORY_STYLES.get(getattr(row, "chance", None), CATEGORY_STYLES["Target"])
+            bar.set_facecolor(style["fg"])
+            label_txt.set_color(style["fg"])
             if row is None:
+                bar.set_facecolor(A_COLOR)
+                label_txt.set_color(A_COLOR)
                 main_txt.set_text("—")
                 main_txt.set_fontsize(15)
                 main_txt.set_color(MUTED)

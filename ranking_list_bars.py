@@ -26,6 +26,15 @@ METRIC_COLORS = {
 }
 
 
+# Feasibility category colors shared with the College Finder cards
+CATEGORY_STYLES = {
+    "Target": {"bg": "#E5ECFA", "fg": "#356AE6"},
+    "Likely": {"bg": "#E3F5EC", "fg": "#138A72"},
+    "Safety": {"bg": "#E3F5EC", "fg": "#138A72"},
+    "Reach":  {"bg": "#FDECEB", "fg": "#D9383A"},
+}
+
+
 def _unpack_metric_entry(entry):
     """
     Unpacks a metric entry from `metrics` dict.
@@ -440,13 +449,6 @@ def create_ranking_list_figure(
     TEXT_MUTED = "#6B7280"
     HEADER_COLOR = "#4B5563"
     TRACK_BG = "#E9EEF2"
-
-    CATEGORY_STYLES = {
-        "Target": {"bg": "#E5ECFA", "fg": "#356AE6"},
-        "Likely": {"bg": "#E3F5EC", "fg": "#138A72"},
-        "Safety": {"bg": "#E3F5EC", "fg": "#138A72"},
-        "Reach":  {"bg": "#FDECEB", "fg": "#D9383A"},
-    }
 
     X_LEFT_BAR = 0.8
     W_ACCENT = 0.55
