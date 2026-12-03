@@ -505,4 +505,505 @@ class ProfileMenu:
         self.row_idx = search_schools(self.schools, query, len(self.name_buttons))
 
         if len(self.row_idx) == 0:
-            self.hint.set_text(f"No schools match 
+            self.hint.set_text(f"No schools match '{query}'")
+        else:
+            self.hint.set_text("")
+
+        for k in range(len(self.name_buttons)):
+            if k < len(self.row_idx):
+                s = self.schools.iloc[self.row_idx[k]]
+                if self.row_idx[k] in selected:
+                    self._show_row(k, f"✓ {s['ab']} ({s['st']})", MUTED, "normal", show_x=False)
+                else:
+                    self._show_row(k, f"+ {s['ab']} ({s['st']})", TEXT, "normal", show_x=False)
+            else:
+                self._hide_row(k)
+
+    def _show_row(self, k, text, color, weight, show_x):
+        btn = self.name_buttons[k]
+        btn.label.set_text(text)
+        btn.label.set_color(color)
+        btn.label.set_fontweight(weight)
+        btn.ax.set_visible(True)
+        btn.active = not self.popup_open
+
+        x_btn = self.remove_buttons[k]
+        x_btn.ax.set_visible(show_x)
+        x_btn.active = show_x and not self.popup_open
+
+    def _hide_row(self, k):
+        for btn in (self.name_buttons[k], self.remove_buttons[k]):
+            btn.ax.set_visible(False)
+            btn.active = False
+
+    # ================================================================ draft + apply
+    def _view(self):
+        # created copy of the state with my unapplied changes on top, this is what the menu shows
+        return replace(self.store.state, **self.draft)
+
+    def _stage(self, **changes):
+        # saved changes in the draft instead of updating the dashboard right away
+        state = self.store.state
+        for key, value in changes.items():
+            if getattr(state, key) == value:
+                # removed it from the draft since it's back to what the dashboard already shows
+                self.draft.pop(key, None)
+            else:
+                self.draft[key] = value
+
+        # only redrew the menu, the charts wait for Apply
+        self._sync(self._view())
+        self._redraw_menu()
+
+    def _build_apply_row(self):
+        # created Apply and Discard buttons at the bottom of the panel
+        h = 0.03
+        y = self.bottom + 0.026
+
+        ax = self._axes([self.x0 + self.w * 0.04, y, self.w * 0.60, h])
+        self.apply_button = Button(ax, "No changes", color=GRID, hovercolor=GRID)
+        self.apply_button.label.set_fontsize(FONT)
+        self.apply_button.label.set_fontweight("bold")
+        self.apply_button.on_clicked(self._on_apply)
+
+        ax = self._axes([self.x0 + self.w * 0.67, y, self.w * 0.29, h])
+        self.discard_button = Button(ax, "Discard", color="white", hovercolor=ROW_HOVER)
+        self.discard_button.label.set_fontsize(FONT)
+
+        self.discard_button.on_clicked(self._on_discard)
+
+        for btn in (self.apply_button, self.discard_button):
+            for sp in btn.ax.spines.values():
+                sp.set_color(GRID)
+            self.widgets.append(btn)
+
+    def _sync_apply_row(self):
+        # made Apply stand out only when there is something to apply
+        pending = len(self.draft) > 0
+        btn = self.apply_button
+        if pending:
+            count = len(self.draft)
+            btn.label.set_text(f"Apply ({count})")
+            btn.label.set_color("white")
+            btn.color = A_COLOR
+            btn.hovercolor = "#0b7565"
+        else:
+            btn.label.set_text("No changes")
+            btn.label.set_color(MUTED)
+            btn.color = GRID
+            btn.hovercolor = GRID
+        btn.ax.set_facecolor(btn.color)
+        btn.active = pending and not self.popup_open
+
+        self.discard_button.label.set_color(TEXT if pending else GRID)
+        self.discard_button.active = pending and not self.popup_open
+
+    def _on_apply(self, _event):
+        if len(self.draft) == 0:
+            return
+
+        # sent every change in one update, so the dashboard recomputes and redraws once
+        changes = dict(self.draft)
+        self.draft.clear()
+        self._clear_all_errors()
+        self._ok("changes applied")
+        self.store.update(**changes)
+
+    def _on_discard(self, _event):
+        self.draft.clear()
+        self._clear_all_errors()
+        self._ok("changes discarded")
+        self._sync(self._view())
+        self._redraw_menu()
+
+    def _redraw_menu(self):
+        # redrew only the menu panel instead of the whole dashboard (blitting)
+        canvas = self.fig.canvas
+        if not canvas.supports_blit:
+            canvas.draw_idle()
+            return
+        for artist in self.menu_artists:
+            self.fig.draw_artist(artist)
+        canvas.blit(self.bg.bbox)
+
+    # ================================================================ callbacks
+    def _on_test_check(self, _label):
+        use_sat = self.sat_check.get_status()[0]
+        use_act = self.act_check.get_status()[0]
+        if not use_sat and not use_act:
+            self._ok("no test score: chances use admit rate only")
+        elif use_sat and use_act:
+            self._ok("using the better of your SAT and ACT")
+        else:
+            self._ok("")
+        self._stage(use_sat=use_sat, use_act=use_act)
+
+    def _on_sat(self, text):
+        view = self._view()
+
+        # checked the SAT is a whole number between 400 and 1600
+        sat = parse_int(text)
+        if sat is None or sat < 400 or sat > 1600:
+            self._field_error(self.sat_err, "400-1600 only", "SAT must be 400 to 1600")
+            self._replace_text(self.sat_box, str(view.sat))
+            return
+        self._reset_test_hint(self.sat_err, "400-1600")
+        if sat == view.sat:
+            self._stage()
+            return
+
+        # checked the SAT box too, since typing a new score means they want to use it
+        self._ok(f"SAT set to {sat}")
+        self._stage(sat=sat, use_sat=True)
+
+    def _on_act(self, text):
+        view = self._view()
+        act = parse_int(text)
+        if act is None or act < 1 or act > 36:
+            self._field_error(self.act_err, "1-36 only", "ACT must be 1 to 36")
+            self._replace_text(self.act_box, str(view.act))
+            return
+        self._reset_test_hint(self.act_err, "1-36")
+        if act == view.act:
+            self._stage()
+            return
+        self._ok(f"ACT set to {act}")
+        self._stage(act=act, use_act=True)
+
+    def _keep_dollar_sign(self, text):
+        # kept the "$" locked at the front while typing: removed any "$" the user typed or moved,
+        # put one back at the start, and kept the cursor after it
+        box = self.budget_box
+        before_cursor = text[:box.cursor_index].replace("$", "")
+        rest = text.replace("$", "")
+        fixed = "$" + rest
+        if fixed == text and box.cursor_index >= 1:
+            return
+
+        # set the text directly (set_val would redraw the box twice) and moved the cursor after the "$"
+        box.text_disp.set_text(fixed)
+        box.cursor_index = 1 + len(before_cursor)
+        box._rendercursor()
+
+    def _on_budget_box(self, text):
+        view = self._view()
+        budget = parse_money(text)
+        if budget is None or budget < BUDGET_MIN or budget > BUDGET_MAX:
+            msg = f"budget must be {money(BUDGET_MIN)} to {money(BUDGET_MAX)} (ex. 35000 or 35k)"
+            self._field_error(self.budget_err, f"{money(BUDGET_MIN)}-{money(BUDGET_MAX)}", msg)
+            self._replace_text(self.budget_box, money(view.budget))
+            return
+
+        self.budget_err.set_text("")
+        # reformatted what they typed, like "50k" -> "$50,000"
+        self._replace_text(self.budget_box, money(budget))
+        if budget == view.budget:
+            self._stage()
+            return
+        self._ok(f"budget set to {money(budget)}")
+        self._stage(budget=budget)
+
+    def _on_budget_slider(self, val):
+        self.budget_err.set_text("")
+        self._stage(budget=int(val))
+
+    def _on_major(self, _label):
+        index = self.major_radio.index_selected
+        self._stage(major=self.major_keys[index])
+
+    def _on_size(self, _label):
+        index = self.size_radio.index_selected
+        self._stage(pref_size=radio_to_size(index))
+
+    def _on_weight_slider(self, key, val):
+        self.weight_err.set_text("")
+        # copied the weights and changed only this one, the others stay where they are
+        new = dict(self._view().weights)
+        new[key] = int(val)
+        self._stage(weights=new)
+
+    def _on_weight_box(self, key, text):
+        view = self._view()
+        value = parse_int(text)
+        if value is None or value < 0 or value > 100:
+            self._field_error(self.weight_err, "0-100 only", "priorities must be 0 to 100")
+            self._replace_text(self.weight_boxes[key], str(view.weights[key]))
+            return
+        self.weight_err.set_text("")
+        if value == view.weights[key]:
+            self._stage()
+            return
+        new = dict(view.weights)
+        new[key] = value
+        self._stage(weights=new)
+
+    def _on_search_change(self, _text):
+        self._refresh_rows()
+        self._redraw_menu()
+
+    def _on_search_submit(self, _text):
+        # only added a school when Enter was pressed (clicking away from the box also sends a submit)
+        if not self.search_box.capturekeystrokes:
+            return
+        selected = self._view().selected
+        for idx in self.row_idx:
+            if idx not in selected:
+                self._add_school(idx)
+                return
+        if len(self.row_idx) == 0:
+            self._error("no school matches that search")
+
+    def _on_row_click(self, row):
+        if row >= len(self.row_idx):
+            return
+        idx = self.row_idx[row]
+        if self.mode == "suggest":
+            self._add_school(idx)
+            return
+
+        # clicking a school on my list sends it to the head-to-head comparison
+        # (only for schools already applied, since the charts don't know about the others yet)
+        if idx not in self.store.state.selected:
+            self._error("apply changes first to compare this school")
+            return
+        self._ok(f"comparing {self.schools.iloc[idx]['ab']}")
+        self.store.pick_school(idx)
+
+    def _on_remove_click(self, row):
+        if self.mode != "list" or row >= len(self.row_idx):
+            return
+        idx = self.row_idx[row]
+        selected = []
+        for i in self._view().selected:
+            if i != idx:
+                selected.append(i)
+        self._ok(f"removed {self.schools.iloc[idx]['ab']}")
+        self._stage(selected=selected)
+
+    def _add_school(self, idx):
+        selected = list(self._view().selected)
+        name = self.schools.iloc[idx]["ab"]
+        if idx in selected:
+            self._error(f"{name} is already on your list")
+            return
+        if len(selected) >= MAX_SCHOOLS:
+            self._error(f"list is full ({MAX_SCHOOLS}), remove a school first")
+            return
+        selected.append(idx)
+
+        # cleared the search first so the rows switch back to my list
+        self._replace_text(self.search_box, "")
+        self._ok(f"added {name}")
+        self._stage(selected=selected)
+
+    # ================================================================ render
+    def render(self, rows, state):
+        # called by main after the dashboard updates: dropped draft changes the state already has
+        for key in list(self.draft):
+            if getattr(state, key) == self.draft[key]:
+                del self.draft[key]
+
+        # main redraws the whole figure after this, so I only synced the widgets here
+        self._sync(self._view())
+
+    def _sync(self, view):
+        # synced every widget to the view (state + draft) without firing callbacks
+        self.state_button.label.set_text(self._state_text(view.st))
+
+        self._set_check(self.sat_check, view.use_sat)
+        self._set_check(self.act_check, view.use_act)
+        self._set_box(self.sat_box, str(view.sat))
+        self._set_box(self.act_box, str(view.act))
+
+        # grayed out the score of a test that isn't being used
+        self.sat_box.text_disp.set_color(TEXT if view.use_sat else MUTED)
+        self.act_box.text_disp.set_color(TEXT if view.use_act else MUTED)
+
+        self._set_box(self.budget_box, money(view.budget))
+        self._set_slider(self.budget_slider, min(max(view.budget, BUDGET_MIN), BUDGET_MAX))
+
+        self._set_radio(self.major_radio, self.major_keys.index(view.major))
+        self._set_radio(self.size_radio, size_to_radio(view.pref_size))
+
+        self._sync_priorities(view)
+
+        self.count_text.set_text(f"{len(view.selected)} / {MAX_SCHOOLS}")
+        self._refresh_rows()
+        self._sync_apply_row()
+
+    def _sync_priorities(self, state):
+        # created variable for whether the Size priority is used (it isn't when campus size is "Any")
+        size_on = state.pref_size is not None
+
+        for key in WEIGHT_LABELS:
+            shown = state.weights[key]
+
+            # showed Size at 0 and locked it when it's off, but kept the saved value for when it comes back
+            if key == "size" and not size_on:
+                shown = 0
+            self._set_slider(self.sliders[key], shown)
+            self._set_box(self.weight_boxes[key], str(shown))
+
+        size_label = self.weight_labels["size"]
+        if size_on:
+            size_label.set_text(WEIGHT_LABELS["size"])
+            size_label.set_color(MUTED)
+        else:
+            size_label.set_text("Size (off)")
+            size_label.set_color(GRID)
+
+        active = size_on and not self.popup_open
+        self.sliders["size"].active = active
+        self.weight_boxes["size"].active = active
+
+        # added up only the priorities in use, each out of 100
+        total = 0
+        count = 0
+        for key in WEIGHT_LABELS:
+            if key == "size" and not size_on:
+                continue
+            total = total + state.weights[key]
+            count = count + 1
+        self.total_text.set_text(f"total {total} / {100 * count}")
+
+    # ---------------------------------------------------------------- sync helpers
+    # none of these draw anything: _redraw_menu() or main's redraw shows the changes
+
+    def _set_slider(self, slider, value):
+        if slider.val != value:
+            slider.eventson = False
+            slider.set_val(value)
+            slider.eventson = True
+
+    def _set_box(self, box, text):
+        # skipped the box the user is typing in, so I don't wipe what they're typing
+        if box.capturekeystrokes:
+            return
+
+        # set the text directly, since TextBox.set_val redraws the whole figure
+        if box.text != text:
+            box.text_disp.set_text(text)
+
+    def _replace_text(self, box, text):
+        # replaced a box's text even while typing in it, with the cursor moved to the end
+        box.text_disp.set_text(text)
+        box.cursor_index = len(text)
+        if box.capturekeystrokes:
+            box._rendercursor()
+
+    def _set_radio(self, radio, index):
+        if radio.index_selected != index:
+            radio.eventson = False
+            radio.set_active(index)
+            radio.eventson = True
+
+    def _set_check(self, check, on):
+        if check.get_status()[0] != on:
+            check.eventson = False
+            check.set_active(0)
+            check.eventson = True
+
+    def _field_error(self, inline_artist, short_msg, status_msg):
+        inline_artist.set_color(REACH)
+        inline_artist.set_text(short_msg)
+        self._error(status_msg)
+
+    def _reset_test_hint(self, artist, hint_text):
+        artist.set_color(MUTED)
+        artist.set_text(hint_text)
+
+    def _clear_all_errors(self):
+        self._reset_test_hint(self.sat_err, "400-1600")
+        self._reset_test_hint(self.act_err, "1-36")
+        self.budget_err.set_text("")
+        self.weight_err.set_text("")
+
+    def _ok(self, msg):
+        self.status.set_text(msg)
+        self.status.set_color(MUTED)
+
+    def _error(self, msg):
+        self.status.set_text(msg)
+        self.status.set_color(REACH)
+        self._redraw_menu()
+
+
+def size_to_radio(pref_size):
+    # turned the state's size (None = any) into the radio button index ("Any" is index 0)
+    if pref_size is None:
+        return 0
+    return pref_size + 1
+
+
+def radio_to_size(index):
+    # turned the radio button index back into the state's size
+    if index == 0:
+        return None
+    return index - 1
+
+
+def parse_int(text):
+    # turned typed text into an int (allowing commas like "1,500"), or None if not a whole number
+    cleaned = text.strip().replace(",", "")
+    if not cleaned:
+        return None
+    try:
+        return int(cleaned)
+    except ValueError:
+        return None
+
+
+def parse_money(text):
+    # cleaned typed money like "$35,000" or "35k" into a finite int, or None if invalid/overflow
+    t = text.strip().lower().replace("$", "").replace(",", "")
+    if not t:
+        return None
+    mult = 1
+    if t.endswith("k"):
+        mult = 1000
+        t = t[:-1]
+    try:
+        val = float(t) * mult
+        if not math.isfinite(val):
+            return None
+        return int(val)
+    except (ValueError, OverflowError):
+        return None
+
+
+def search_schools(schools, query, limit):
+    # found schools matching the typed text, best matches first
+    # score 0 = exact name, 1 = name starts with it, 2 = a word starts with it, 3 = every typed word is in the name
+    q = query.strip().lower()
+    if not q:
+        return []
+
+    alias_terms = SCHOOL_ALIASES.get(q, [])
+    words = q.split()
+    found = []
+
+    for idx in range(len(schools)):
+        short = str(schools.at[idx, "ab"]).lower()
+        full = str(schools.at[idx, "n"]).lower()
+
+        if short == q or full == q:
+            score = 0
+        elif short.startswith(q) or full.startswith(q):
+            score = 1
+        elif any(term in full or term in short for term in alias_terms):
+            score = 1
+        elif (" " + q) in (" " + full) or (" " + q) in (" " + short):
+            score = 2
+        elif all(w in full or w in short for w in words):
+            score = 3
+        else:
+            continue
+
+        # broke ties with bigger schools first, since those are the ones people usually mean
+        found.append((score, -schools.at[idx, "sz"], idx))
+
+    found.sort()
+    result = []
+    for score, size, idx in found[:limit]:
+        result.append(int(idx))
+    return result
