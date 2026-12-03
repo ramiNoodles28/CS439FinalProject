@@ -1,3 +1,4 @@
+import textwrap
 from matplotlib.patches import FancyBboxPatch
 from matplotlib.lines import Line2D
 from core import LIKELY, TARGET, REACH, A_COLOR, B_COLOR, TEXT, MUTED, GRID
@@ -7,6 +8,16 @@ from core import act_to_sat, test_sat
 ABOVE = ("Above range", LIKELY)
 INSIDE = ("In range", TARGET)
 BELOW = ("Below range", REACH)
+
+NAME_WIDTH = 16   # max characters per line for school names (2 lines max, then "...")
+
+
+def wrap_name(name, width=NAME_WIDTH):
+    # Split a long school name over 2 lines, anything past 2 lines becomes "..."
+    lines = textwrap.wrap(name, width=width, max_lines=2, placeholder="...", break_long_words=False)
+    # a single very long word can still be wider than a line, so cut it with "..." too
+    lines = [l if len(l) <= width + 2 else l[:width - 1] + "..." for l in lines]
+    return "\n".join(lines) if lines else name
 
 
 class ScorePercentile:
@@ -89,6 +100,8 @@ class ScorePercentile:
             (label, color), _ = self.status(score, lo, hi)
             fmt = "{:.0f}"
 
+            ax.hlines(i, xmin, lo, color=MUTED, lw=.7, ls="-", alpha=.1, zorder=1)
+
             # 25th-75th percentile bar, colored by where the student lands
             w = max(0.0, hi - lo)
             rad = min(radius_x, w / 2)
@@ -106,7 +119,7 @@ class ScorePercentile:
 
         # School names on the left, compared schools get their A / B color
         ax.set_yticks(range(n))
-        ax.set_yticklabels([r.s['ab'] for r in rows], fontsize=fs)
+        ax.set_yticklabels([wrap_name(r.s['ab']) for r in rows], fontsize=fs, linespacing=.95)
         for lbl, r in zip(ax.get_yticklabels(), rows):
             if r.idx == a_id:
                 lbl.set_color(A_COLOR)
