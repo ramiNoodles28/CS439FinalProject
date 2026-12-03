@@ -15,12 +15,12 @@ METRIC_LABELS = {
     "sat": "SAT",
 }
 
-# Cohesive UI palette harmonized with the row design's teal (#138A72) & royal blue (#356AE6),
-# matching the Blue -> Orange -> Green/Teal -> Red/Coral -> Purple progression
+# Cohesive UI palette harmonized with the row design's pear (#A4C639) & royal blue (#356AE6),
+# matching the Blue -> Orange -> Pear -> Red/Coral -> Purple progression
 METRIC_COLORS = {
     "tuition": "#2D6CDF",  # UI Royal/Slate Blue
     "grad":    "#E67E22",  # Warm UI Amber/Orange
-    "earning": "#138A72",  # Signature UI Teal/Green
+    "earning": "#A4C639",  # Signature UI Pear
     "admit":   "#D14949",  # Muted Crimson/Coral
     "sat":     "#7E57C2",  # Soft Amethyst Purple
 }
@@ -29,8 +29,8 @@ METRIC_COLORS = {
 # Feasibility category colors shared with the College Finder cards
 CATEGORY_STYLES = {
     "Target": {"bg": "#E5ECFA", "fg": "#356AE6"},
-    "Likely": {"bg": "#E3F5EC", "fg": "#138A72"},
-    "Safety": {"bg": "#E3F5EC", "fg": "#138A72"},
+    "Likely": {"bg": "#F1F7DC", "fg": "#A4C639"},
+    "Safety": {"bg": "#F1F7DC", "fg": "#A4C639"},
     "Reach":  {"bg": "#FDECEB", "fg": "#D9383A"},
 }
 
@@ -442,7 +442,7 @@ def create_ranking_list_figure(
     ax.set_aspect("equal")
     ax.axis("off")
 
-    TEAL = "#138A72"
+    TEAL = "#A4C639"
     BG_ACTIVE = "#F1F7F6"
     BG_INACTIVE = "#F8FAFC"
     TEXT_PRIMARY = "#2B343B"
