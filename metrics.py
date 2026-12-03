@@ -2,7 +2,7 @@ from matplotlib.patches import Rectangle
 from core import A_COLOR, B_COLOR, TARGET, TEXT, MUTED, GRID, money, pct
 
 
-TITLE = "My College Shortlist"
+TITLE = "Find your College"
 SUBTITLE = "Compare colleges you’re considering and rank them by your priorities."
 GUIDE_TEXT = "Start here: set profile -> press Apply -> click two schools to compare."
 ROW_KEYS = {"st", "major", "sat", "act", "use_sat", "use_act", "budget", "pref_size", "weights", "selected"}
