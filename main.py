@@ -35,7 +35,7 @@ SECTION_KEYS = {
 def make_slots(fig):
     outer = GridSpec(1, 2, figure=fig, width_ratios=[1, 5], wspace=.08, left=.02, right=.99, top=.935, bottom=.11)
     main = outer[1].subgridspec(3, 1, height_ratios=[1.5, 2.8, 3.2], hspace=.08)
-    bottom = main[2].subgridspec(1, 3, width_ratios=[.7, .85, 0.5], wspace=.25)
+    bottom = main[2].subgridspec(1, 3, width_ratios=[.7, .85, 0.6], wspace=.20)
     return {
         "profile": outer[0],
         "metrics": main[0],

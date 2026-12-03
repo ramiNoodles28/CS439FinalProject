@@ -4,6 +4,9 @@ from matplotlib.lines import Line2D
 from core import LIKELY, TARGET, REACH, A_COLOR, B_COLOR, TEXT, MUTED, GRID
 from core import act_to_sat, test_sat
 
+# Same font sizes as Cost vs Earnings and Head-to-Head so the titles match
+from cost_earnings import FONT
+
 # Status shown on the right of each school, (label, color)
 ABOVE = ("Above range", LIKELY)
 INSIDE = ("In range", TARGET)
@@ -29,9 +32,18 @@ class ScorePercentile:
     # Called once by main.py, spec is the slot for this section
     # One axis draws the 25th-75th percentile bars, a legend below explains the bar colors
     def build(self, fig, spec):
-        # Top row is left empty so the title and "You" label sit lower, clear of the chart above
-        subgrid = spec.subgridspec(2, 1, height_ratios=[.16, 1], hspace=0)
-        self.ax = fig.add_subplot(subgrid[1, 0])
+        # Same top/bottom split as Cost vs Earnings and Head-to-Head so the three titles line up
+        outer = spec.subgridspec(2, 1, height_ratios=[2.4, 9], hspace=.14)
+
+        # Title and subtitle, same positions and sizes as the other two charts
+        self.top = fig.add_subplot(outer[0])
+        self.top.axis("off")
+        self.top.text(0, .96, "Where You Land", fontsize=FONT["title"], fontweight="bold", va="top",
+                      transform=self.top.transAxes)
+        self.sub = self.top.text(0, .64, "", fontsize=FONT["sub"], color=MUTED, va="top",
+                                 transform=self.top.transAxes)
+
+        self.ax = fig.add_subplot(outer[1])
 
     # Decide which scale to draw on and what score to draw the line at
     # ACT scale only when ACT is the only test checked, otherwise SAT
@@ -64,8 +76,10 @@ class ScorePercentile:
         ax.clear()
 
         scale, score = self.score_setup(state)
-        title = "Where You Land (Est. SAT)" if scale == "SAT" else "Where You Land (ACT)"
-        ax.set_title(title, loc="left", fontsize=8.5, fontweight="bold", color=TEXT, pad=14)
+        if scale == "SAT":
+            self.sub.set_text("Middle 50% of admitted students (SAT composite)")
+        else:
+            self.sub.set_text("Middle 50% of admitted students (ACT composite)")
 
         # Nothing to draw if no schools or no score
         if not rows or score is None:
@@ -100,7 +114,8 @@ class ScorePercentile:
             (label, color), _ = self.status(score, lo, hi)
             fmt = "{:.0f}"
 
-            ax.hlines(i, xmin, lo, color=MUTED, lw=.7, ls="-", alpha=.1, zorder=1)
+            # Dotted guide line from the school's label (left edge) to the start of its bar
+            ax.hlines(i, xmin, lo, color=MUTED, lw=.7, ls=(0, (1, 2)), alpha=.6, zorder=1)
 
             # 25th-75th percentile bar, colored by where the student lands
             w = max(0.0, hi - lo)
@@ -109,7 +124,8 @@ class ScorePercentile:
                                         boxstyle=f"round,pad=0,rounding_size={rad}",
                                         mutation_aspect=aspect,
                                         facecolor=color, edgecolor="none", alpha=.85, zorder=2))
-            ax.text(lo - (xmax - xmin) * .01, i, fmt.format(lo), ha="right", va="center", fontsize=5, color=MUTED)
+            ax.text(lo - (xmax - xmin) * .01, i, fmt.format(lo), ha="right", va="center", fontsize=5, color=MUTED,
+                    zorder=3, bbox=dict(fc="white", ec="none", pad=.6))
             ax.text(hi + (xmax - xmin) * .01, i, fmt.format(hi), ha="left", va="center", fontsize=5, color=MUTED)
 
         # Vertical line for the student's score
@@ -133,7 +149,7 @@ class ScorePercentile:
         # Legend at the bottom explaining the bar colors
         handles = [Line2D([], [], marker="o", ls="", color=c, markersize=7, label=l) for l, c in (
             ("Above range", LIKELY), ("In range", TARGET), ("Below range", REACH))]
-        ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, -.10), ncol=3,
+        ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(.5, -.20), ncol=3,
                 frameon=False, fontsize=7, handletextpad=.3, columnspacing=1.4)
 
         for sp in ("top", "right", "left"):
@@ -143,9 +159,9 @@ class ScorePercentile:
         ax.set_axisbelow(True)
         ax.grid(axis="x", color=GRID, lw=.6)
         if scale == "SAT":
-            ax.set_xlabel("Est. SAT equivalent from ACT (25th–75th pct)", fontsize=7.2, color=MUTED)
+            ax.set_xlabel("SAT composite (25th–75th pct)", fontsize=7.2, color=MUTED)
         else:
-            ax.set_xlabel("ACT composite (25th–75th middle 50%)", fontsize=7.2, color=MUTED)
+            ax.set_xlabel("ACT composite (25th–75th pct)", fontsize=7.2, color=MUTED)
 
 
 # Run this file by itself to see just this chart, using the default shortlist from core.py
