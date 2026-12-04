@@ -18,11 +18,11 @@ METRIC_LABELS = {
 # Cohesive UI palette harmonized with the row design's pear (#A4C639) & royal blue (#356AE6),
 # matching the Blue -> Orange -> Pear -> Red/Coral -> Purple progression
 METRIC_COLORS = {
-    "tuition": "#2D6CDF",  # UI Royal/Slate Blue
-    "grad":    "#E67E22",  # Warm UI Amber/Orange
-    "earning": "#A4C639",  # Signature UI Pear
-    "admit":   "#D14949",  # Muted Crimson/Coral
-    "sat":     "#7E57C2",  # Soft Amethyst Purple
+    "tuition": "#244296",
+    "admit":   "#BD357A",
+    "sat":     "#189E91",
+    "earning": "#A4C639",
+    "grad":    "#FFB536",
 }
 
 
@@ -96,6 +96,16 @@ def _text_width_points(text, fontsize, bold=True):
     from matplotlib.font_manager import FontProperties
     prop = FontProperties(size=fontsize, weight=("bold" if bold else "normal"))
     px = _get_ref_renderer().get_text_width_height_descent(text, prop, False)[0]
+    return px / _REF_DPI * 72.0
+
+
+def _text_height_points(text, fontsize, bold=True):
+    """Height of `text` in POINTS, measured at a fixed reference DPI (see _text_width_points)."""
+    if not text:
+        return 0.0
+    from matplotlib.font_manager import FontProperties
+    prop = FontProperties(size=fontsize, weight=("bold" if bold else "normal"))
+    px = _get_ref_renderer().get_text_width_height_descent(text, prop, False)[1]
     return px / _REF_DPI * 72.0
 
 
@@ -313,7 +323,7 @@ def _draw_stacked_metrics_bar(
         slot_width,
         bar_height,
         radius=corner_r,
-        color="#E6ECEE",
+        color="#FFFFFF",
         zorder=2.5,
     )
 
@@ -418,7 +428,7 @@ def create_ranking_list_figure(
     }
     tip_holder = {"bounds": []}
 
-    header_extra = 2.4 if show_headers else 0.0
+    header_extra = 4.0 if show_headers else 0.0
     base_total_width = 100.0
     base_fig_width = 14.8
     FIG_RATIO = 16.0 / 4.0
@@ -451,7 +461,7 @@ def create_ranking_list_figure(
     TEXT_PRIMARY = "#2B343B"
     TEXT_MUTED = "#6B7280"
     HEADER_COLOR = "#4B5563"
-    TRACK_BG = "#E9EEF2"
+    TRACK_BG = "#FFFFFF"
 
     X_LEFT_BAR = 0.8
     W_ACCENT = 0.55
@@ -525,6 +535,10 @@ def create_ranking_list_figure(
         header_extra *= v_scale
         H_STACK_BAR *= v_scale
         total_height = (n - 1) * row_pitch + row_height + header_extra
+        # No side padding: the row edges sit flush with the slot edges so they
+        # align with the Best Value card box (which itself has only a ~1px inset).
+        X_LEFT_BAR = 0.0
+        W_BAR = total_width
     elif layout == "frame":
         total_height = natural_total_height
         data_W = (natural_total_height + 2.0 * ymargin) * FIG_RATIO
@@ -592,8 +606,13 @@ def create_ranking_list_figure(
         state["row_clicks"] = {}
 
         if show_headers:
-            header_y = (n - 1) * row_pitch + row_height + 1.15 * v_scale
+            FONT_SIZE = 18
             divider_y = (n - 1) * row_pitch + row_height + 0.35 * v_scale
+            # Position the header so its bottom edge keeps a padding gap above the
+            # divider, regardless of the header font size.
+            hdr_half = (_text_height_points("Institution", fpt(FONT_SIZE), True)
+                        * _data_units_per_point(ax)) / 2.0 * 1.05
+            header_y = divider_y + 0.7 * v_scale + hdr_half
 
             ax.plot(
                 [X_LEFT_BAR, X_LEFT_BAR + W_BAR],
@@ -603,11 +622,11 @@ def create_ranking_list_figure(
                 zorder=2,
             )
 
-            ax.text(X_RANK_CENTER, header_y, "Ranking", color=HEADER_COLOR, fontsize=fpt(8.5),
+            ax.text(X_RANK_CENTER, header_y, "Ranking", color=HEADER_COLOR, fontsize=fpt(FONT_SIZE),
                     fontweight="bold", ha="center", va="center", zorder=3)
-            ax.text(X_NAME, header_y, "Institution", color=HEADER_COLOR, fontsize=fpt(8.5),
+            ax.text(X_NAME, header_y, "Institution", color=HEADER_COLOR, fontsize=fpt(FONT_SIZE),
                     fontweight="bold", ha="left", va="center", zorder=3)
-            ax.text(X_RESIDENCY, header_y, "Residency", color=HEADER_COLOR, fontsize=fpt(8.5),
+            ax.text(X_RESIDENCY, header_y, "Residency", color=HEADER_COLOR, fontsize=fpt(FONT_SIZE),
                     fontweight="bold", ha="left", va="center", zorder=3)
 
             SORT_ACTIVE = "#0D9488"
@@ -625,8 +644,8 @@ def create_ranking_list_figure(
             for i, key in enumerate(METRIC_KEYS):
                 cell_center = X_STACK_START + cell_w * (i + 0.5)
                 marker, active = _sort_marker(key)
-                label_w = _text_width_points(METRIC_LABELS[key], fpt(8.5), True) * _data_units_per_point(ax)
-                marker_w = _text_width_points(marker, fpt(8.0), True) * _data_units_per_point(ax)
+                label_w = _text_width_points(METRIC_LABELS[key], fpt(FONT_SIZE), True) * _data_units_per_point(ax)
+                marker_w = _text_width_points(marker, fpt(FONT_SIZE), True) * _data_units_per_point(ax)
                 item_w = dot_w + dot_gap + label_w + mk_gap + marker_w
                 start_x = cell_center - item_w / 2.0
                 _draw_rounded_rect(
@@ -637,31 +656,31 @@ def create_ranking_list_figure(
                 marker_color = SORT_ACTIVE if active else SORT_HINT
                 label_x = start_x + dot_w + dot_gap
                 lbl = ax.text(label_x, header_y, METRIC_LABELS[key], color=label_color,
-                              fontsize=fpt(8.5), fontweight="bold", ha="left", va="center", zorder=3)
+                              fontsize=fpt(FONT_SIZE), fontweight="bold", ha="left", va="center", zorder=3)
                 lbl.set_picker(True)
                 clickable[id(lbl)] = key
                 mk = ax.text(label_x + label_w + mk_gap, header_y, marker, color=marker_color,
-                             fontsize=fpt(8.0), ha="left", va="center", zorder=3)
+                             fontsize=fpt(FONT_SIZE), ha="left", va="center", zorder=3)
                 mk.set_picker(True)
                 clickable[id(mk)] = key
 
             ax.text(X_BADGE_CENTER, header_y, "Feasibility",
-                    color=HEADER_COLOR, fontsize=fpt(8.2), fontweight="bold",
+                    color=HEADER_COLOR, fontsize=fpt(FONT_SIZE), fontweight="bold",
                     ha="center", va="center", zorder=3)
             fit_marker, fit_active = _sort_marker("fit_score")
             fit_center_x = (X_GAUGE_TEXT - 1.2 * h_scale + X_TRACK_START + W_TRACK) / 2.0
-            fit_label_w = _text_width_points("Fit Score", fpt(8.5), True) * _data_units_per_point(ax)
-            fit_marker_w = _text_width_points(fit_marker, fpt(8.0), True) * _data_units_per_point(ax)
+            fit_label_w = _text_width_points("Fit Score", fpt(FONT_SIZE), True) * _data_units_per_point(ax)
+            fit_marker_w = _text_width_points(fit_marker, fpt(FONT_SIZE), True) * _data_units_per_point(ax)
             fit_group_w = fit_label_w + mk_gap + fit_marker_w
             fit_x0 = fit_center_x - fit_group_w / 2.0
             fit_color = SORT_ACTIVE if fit_active else HEADER_COLOR
             fit_marker_color = SORT_ACTIVE if fit_active else SORT_HINT
             fit_label = ax.text(fit_x0, header_y, "Fit Score", color=fit_color,
-                                fontsize=fpt(8.5), fontweight="bold", ha="left", va="center", zorder=3)
+                                fontsize=fpt(FONT_SIZE), fontweight="bold", ha="left", va="center", zorder=3)
             fit_label.set_picker(True)
             clickable[id(fit_label)] = "fit_score"
             fit_mk = ax.text(fit_x0 + fit_label_w + mk_gap, header_y, fit_marker,
-                             color=fit_marker_color, fontsize=fpt(8.0), ha="left", va="center", zorder=3)
+                             color=fit_marker_color, fontsize=fpt(FONT_SIZE), ha="left", va="center", zorder=3)
             fit_mk.set_picker(True)
             clickable[id(fit_mk)] = "fit_score"
 
@@ -784,12 +803,20 @@ def create_ranking_list_figure(
     tip_cids = _setup_bar_tooltips(fig, ax, tip_holder, fpt)
     pick_cid = fig.canvas.mpl_connect("pick_event", on_click)
 
-    def _on_resize(event):
-        draw_scene()
+    # Standalone figures re-draw the scene on resize themselves. Embedded
+    # figures must NOT register a resize handler here: the owner (e.g.
+    # RankingBars) re-renders the whole scene with a fresh slot ratio, and a
+    # second, stale-closure handler would overwrite that fresh render
+    # (matplotlib's CallbackRegistry iterates a snapshot, so a handler
+    # disconnected mid-dispatch still fires for that event).
+    _cids = {**tip_cids, "pick": pick_cid}
+    if owns_figure:
+        def _on_resize(event):
+            draw_scene()
 
-    resize_cid = fig.canvas.mpl_connect("resize_event", _on_resize)
+        _cids["resize"] = fig.canvas.mpl_connect("resize_event", _on_resize)
 
-    ax._rlb_cids = {**tip_cids, "pick": pick_cid, "resize": resize_cid}
+    ax._rlb_cids = _cids
 
     draw_scene()
 
@@ -832,14 +859,29 @@ class RankingBars:
         self.schools = schools
 
     def build(self, fig, spec):
+        self._fig = fig
+        self._spec = spec
+        self._update_slot_ratio()
         pos = spec.get_position(fig)
-        figw = fig.get_figwidth()
-        figh = fig.get_figheight()
-        slot_w = pos.width * figw
-        slot_h = pos.height * figh
-        self.slot_ratio = slot_w / slot_h
         self.ax = fig.add_axes([pos.x0, pos.y0, pos.width, pos.height])
         self.ax.axis("off")
+        # When the window is resized/maximized the figure is stretched to the new
+        # window aspect, which changes the slot's pixel aspect. Re-derive the slot
+        # ratio and rebuild so the equal-aspect data keeps filling the slot
+        # (otherwise it letterboxes, leaving left/right padding).
+        self._resize_cid = fig.canvas.mpl_connect("resize_event", self._on_resize)
+
+    def _update_slot_ratio(self):
+        pos = self._spec.get_position(self._fig)
+        slot_w = pos.width * self._fig.get_figwidth()
+        slot_h = pos.height * self._fig.get_figheight()
+        self.slot_ratio = slot_w / slot_h
+
+    def _on_resize(self, event):
+        self._update_slot_ratio()
+        rows = getattr(self.store, "latest_rows", None)
+        if rows:
+            self.render(rows, self.store.state)
 
     def render(self, rows, state):
         items = build_ranking_items(rows)
