@@ -23,6 +23,10 @@ def wrap_name(name, width=NAME_WIDTH):
     return "\n".join(lines) if lines else name
 
 
+# How far to move the left edge over (fraction of the window width)
+SHIFT_LEFT = 0.03
+
+
 class ScorePercentile:
     # store holds the current state (SAT/ACT, selected schools), schools is the dataframe from load_schools
     def __init__(self, store, schools):
@@ -44,6 +48,11 @@ class ScorePercentile:
                                  transform=self.top.transAxes)
 
         self.ax = fig.add_subplot(outer[1])
+
+        # Pull the left edge over toward Head-to-Head (right edge stays lined up with the cards above)
+        for part in [self.top, self.ax]:
+            pos = part.get_position()
+            part.set_position([pos.x0 - SHIFT_LEFT, pos.y0, pos.width + SHIFT_LEFT, pos.height])
 
     # Decide which scale to draw on and what score to draw the line at
     # ACT scale only when ACT is the only test checked, otherwise SAT
