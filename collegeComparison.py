@@ -1,7 +1,7 @@
 from matplotlib.patches import Rectangle, FancyBboxPatch
 
 # Colors and helper functions shared with the rest of the dashboard
-from core import A_COLOR, B_COLOR, TEXT, MUTED, GRID, CHANCE_COLOR, SIZE_LABELS
+from core import TEXT, MUTED, GRID, CHANCE_COLOR, SIZE_LABELS
 from core import money, pct, tuition_for, chance, size_index, test_sat
 
 # Same font sizes as Cost vs Earnings so the titles match
@@ -108,8 +108,14 @@ class CollegeComparison:
         school_a = self.schools.loc[state.pair[0]]
         school_b = self.schools.loc[state.pair[1]]
 
-        self.draw_header(school_a, school_b, state.pair_target)
-        wins = self.draw_bars(school_a, school_b, state)
+        # Each side is colored by that school's chance (Likely green, Target blue, Reach red)
+        row_chance = {r.idx: r.chance for r in (rows or [])}
+        sat_score = test_sat(state)
+        color_a = CHANCE_COLOR[row_chance.get(state.pair[0]) or chance(school_a, sat_score)[1]]
+        color_b = CHANCE_COLOR[row_chance.get(state.pair[1]) or chance(school_b, sat_score)[1]]
+
+        self.draw_header(school_a, school_b, state.pair_target, color_a, color_b)
+        wins = self.draw_bars(school_a, school_b, state, color_a, color_b)
         self.draw_bottom(school_a, school_b, wins, state, rows)
 
     def draw_skeleton(self):
@@ -155,13 +161,13 @@ class CollegeComparison:
         # Hint under the title for how to fill it in
         self.hint.set_text("Click schools in the ranking to compare them")
 
-    def draw_header(self, school_a, school_b, target):
+    def draw_header(self, school_a, school_b, target, color_a, color_b):
         head = self.head
         head.set_xlim(-1, 1)
         head.set_ylim(0, 1)
 
-        self.draw_name_box(school_a, -1, A_COLOR, "left", target == 0)
-        self.draw_name_box(school_b, GAP, B_COLOR, "right", target == 1)
+        self.draw_name_box(school_a, -1, color_a, "left", target == 0)
+        self.draw_name_box(school_b, GAP, color_b, "right", target == 1)
 
     def draw_name_box(self, school, x, color, align, targeted):
         head = self.head
@@ -180,7 +186,7 @@ class CollegeComparison:
         head.text(text_x, 0.62, name, ha=align, va="center", fontsize=10, fontweight="bold", color="white")
         head.text(text_x, 0.3, school["st"], ha=align, va="center", fontsize=8, color="white", alpha=0.85)
 
-    def draw_bars(self, school_a, school_b, state):
+    def draw_bars(self, school_a, school_b, state, color_a, color_b):
         ax = self.ax
         ax.set_xlim(-1, 1)
         ax.set_ylim(len(METRICS) - 0.5, -0.5)
@@ -230,11 +236,11 @@ class CollegeComparison:
             radius_a = min(bar_h / 2 / max(aspect, 1e-9), len_a / 2)
             ax.add_patch(FancyBboxPatch((-GAP - len_a, i + 0.12 - bar_h / 2), len_a, bar_h,
                                         boxstyle=f"round,pad=0,rounding_size={radius_a}", mutation_aspect=aspect,
-                                        facecolor=A_COLOR, edgecolor="none", alpha=1 if a_wins else 0.3))
+                                        facecolor=color_a, edgecolor="none", alpha=1 if a_wins else 0.3))
             radius_b = min(bar_h / 2 / max(aspect, 1e-9), len_b / 2)
             ax.add_patch(FancyBboxPatch((GAP, i + 0.12 - bar_h / 2), len_b, bar_h,
                                         boxstyle=f"round,pad=0,rounding_size={radius_b}", mutation_aspect=aspect,
-                                        facecolor=B_COLOR, edgecolor="none", alpha=1 if b_wins else 0.3))
+                                        facecolor=color_b, edgecolor="none", alpha=1 if b_wins else 0.3))
 
             ax.text(0, i - 0.26, label, ha="center", va="center", fontsize=7, fontweight="bold", color=TEXT)
 
