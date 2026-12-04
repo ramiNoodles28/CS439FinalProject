@@ -400,6 +400,7 @@ def create_ranking_list_figure(
     ax=None,
     on_row_click=None,
     footnote=None,
+    slot_ratio=None,
 ):
     n = len(items)
     if n == 0:
@@ -421,6 +422,8 @@ def create_ranking_list_figure(
     base_total_width = 100.0
     base_fig_width = 14.8
     FIG_RATIO = 16.0 / 4.0
+    if slot_ratio:
+        FIG_RATIO = float(slot_ratio)
     total_width = base_total_width
     total_height = (n - 1) * row_pitch + row_height + header_extra
 
@@ -475,12 +478,19 @@ def create_ranking_list_figure(
 
     total_width = base_total_width + col_delta
 
-    W_STACK_SLOT = 44.2
+    # Embedded in a wider slot: add the extra data width to the bar stack (and shift
+    # the right-hand columns) so the table fills the slot instead of leaving white space.
+    extra_w = 0.0
+    if slot_ratio:
+        extra_w = max(0.0, float(slot_ratio) * (total_width / 4.0) - total_width)
+        total_width += extra_w
+
+    W_STACK_SLOT = 44.2 + extra_w
     H_STACK_BAR = 2.15
 
-    X_BADGE_CENTER = 76.6 + col_delta
-    X_GAUGE_TEXT = 84.4 + col_delta
-    X_TRACK_START = 85.6 + col_delta
+    X_BADGE_CENTER = 76.6 + col_delta + extra_w
+    X_GAUGE_TEXT = 84.4 + col_delta + extra_w
+    X_TRACK_START = 85.6 + col_delta + extra_w
     W_TRACK = 12.2
     W_BAR = total_width - 2.0 * X_LEFT_BAR
 
@@ -827,8 +837,8 @@ class RankingBars:
         figh = fig.get_figheight()
         slot_w = pos.width * figw
         slot_h = pos.height * figh
-        box_w = min(slot_w, slot_h * 4.0)
-        self.ax = fig.add_axes([pos.x0, pos.y0, box_w / figw, slot_h / figh])
+        self.slot_ratio = slot_w / slot_h
+        self.ax = fig.add_axes([pos.x0, pos.y0, pos.width, pos.height])
         self.ax.axis("off")
 
     def render(self, rows, state):
@@ -845,5 +855,5 @@ class RankingBars:
         create_ranking_list_figure(
             items, ax=self.ax, scale_mode="relative", show_headers=True,
             layout="compact", on_row_click=self.store.pick_school,
-            footnote=note,
+            footnote=note, slot_ratio=self.slot_ratio,
         )
